@@ -9,8 +9,8 @@ file, in the order in which a trial happens.
   before every `try`. The tests and `judge` need no key and no network.
 - Never print, log or commit an API key. The key comes from the environment.
 - Do not open or quote `runs/` unless asked, and never commit it.
-- `homunculus.py` and `trials/*/agent.md` are unchanged copies. If one seems to need
-  a change, stop and ask. After a new copy, update the commit in the README.
+- `homunculus.py` and `trials/*/agent.md` are copies, unchanged except where the README
+  says so. If one seems to need a change, stop and ask. After a new copy, update the commit in the README.
 - Homunculus runs the agent for `try`. Do not write a second loop, log or model client
   here. Another loop supplies a run folder, as described in the README.
 - Keep `probatio.py` and the README general. What belongs to one trial or agent stays in
