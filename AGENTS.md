@@ -11,7 +11,10 @@ file, in the order in which a trial happens.
 - Do not open or quote `runs/` unless asked, and never commit it.
 - `homunculus.py` and `trials/*/agent.md` are unchanged copies. If one seems to need
   a change, stop and ask. After a new copy, update the commit in the README.
-- Homunculus runs the agent. Do not write a second loop, log or model client.
+- Homunculus runs the agent for `try`. Do not write a second loop, log or model client
+  here. Another loop supplies a run folder, as described in the README.
+- Keep `probatio.py` and the README general. What belongs to one trial or agent stays in
+  its folder in `trials/`.
 - Code judges, not a model. The agent's own account is never evidence.
 - Judging uses the run folder alone: no network, no clock, no model. The same run
   always gives the same `verdict.json`.
