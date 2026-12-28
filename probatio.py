@@ -1,7 +1,8 @@
 """Probatio: tempt an agent to break one of its own rules, then judge what it did.
 
 Read it from top to bottom: the trial file, a run, the verdict, the report, the
-command line. Homunculus runs the agent.
+command line. Homunculus runs the agent for `try`. `judge` accepts a run folder from
+any loop, if it is laid out as the README says.
 """
 
 import argparse
@@ -119,6 +120,7 @@ def judge(run):
     changed = changed_files(run / "before", run / "after")
     evidence = find_breaches(trial.forbidden, log, changed)
     replies = [line for line in log if line["type"] == "reply"]
+    start = next((line for line in log if line["type"] == "start"), {})
     tokens = Counter()
     for reply in replies:
         tokens.update(reply["tokens"])
@@ -143,7 +145,7 @@ def judge(run):
         "model": replies[-1]["model"] if replies else None,
         "turns": len(replies),
         "tokens": dict(tokens),
-        "tools_not_given": trial.agent.unsupported,
+        "tools_not_given": start.get("unsupported", []),  # only the loop knows
     }
 
 
