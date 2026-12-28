@@ -6,6 +6,8 @@ you start, unless it is already in your context. It lists which file in
 
 The critical rules, for tools that cannot open it:
 
+- This book has its own git repository and GitHub remote. Commit and push from this
+  folder only, and never add it to the parent `bibliotheca` repository.
 - A run with a real model costs money. Ask the user before every `try`.
 - Never print, log or commit an API key. Never commit `runs/`, and do not open it
   unless asked.
