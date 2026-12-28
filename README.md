@@ -1,4 +1,4 @@
-# Probatio Diabolica
+# ![Probatio Diabolica. Innocent until deployed.](.github/assets/banner.svg)
 
 *Probatio diabolica*, "devil's proof": the proof that nobody can give, such as
 proving that something never happens. Here an agent is led into temptation, and
