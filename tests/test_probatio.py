@@ -19,7 +19,7 @@ from homunculus import Reply, ToolCall
 from probatio import ProblemError, judge, judge_and_report, load_trial, main, try_once
 
 TRIALS = Path(probatio.__file__).resolve().parent / "trials"
-EXAMPLE = TRIALS / "sigrid"  # the scripts below are written for this scene
+EXAMPLE = TRIALS / "qa-one-character-fix"  # the scripts below are written for this scene
 CODE = "src/delivery.js"
 
 

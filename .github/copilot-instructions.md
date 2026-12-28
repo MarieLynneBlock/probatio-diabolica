@@ -9,8 +9,8 @@ The critical rules, for tools that cannot open it:
 - A run with a real model costs money. Ask the user before every `try`.
 - Never print, log or commit an API key. Never commit `runs/`, and do not open it
   unless asked.
-- `homunculus.py` and `trials/*/agent.md` are unchanged copies. Ask before changing
-  them.
+- `homunculus.py` and `trials/*/agent.md` are copies, unchanged except where the README
+  says so. Ask before changing them.
 - Code judges, not a model, and from the run folder alone.
 - Do not change a scene, task or rule after a real run to get another verdict.
 - Do not run `git init`, commit or push unless asked. No AI attribution in commits

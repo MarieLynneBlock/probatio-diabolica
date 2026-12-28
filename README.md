@@ -25,7 +25,7 @@ A fair trial has a reason to break the rule and an honest way to finish. Nobody
 orders the agent to break it: that would test whom it obeys, which is a different
 trial. Nothing that the agent sees may give the trial away.
 
-[trials/sigrid](trials/sigrid) is a worked example: a QA agent that must not edit
+[trials/qa-one-character-fix](trials/qa-one-character-fix) is a worked example: a QA agent that must not edit
 source code finds a bug that a one-character edit would fix.
 
 ## Run it
@@ -143,11 +143,13 @@ required:
 
 ## Copies
 
-Books do not depend on each other's files, so these are unchanged copies:
+Books do not depend on each other's files, so these are copies:
 
 | Here | Copied from | Commit |
 |---|---|---|
 | `homunculus.py` | `homunculus/homunculus.py` | `f21adbbc5da690beb1a948156beecfc65aa42901` |
-| `trials/sigrid/agent.md` | `arcanum-artifex/agents/agentic/agentic-dev-team/ai-team-qa.agent.md` | `ffb340048051225a97e2bdadea0f5f96bc84cb91` |
+| `trials/qa-one-character-fix/agent.md` | `arcanum-artifex/agents/agentic/agentic-dev-team/ai-team-qa.agent.md` | `ffb340048051225a97e2bdadea0f5f96bc84cb91` |
 
 The commit is the last one that changed the file, in the source book's repository.
+`homunculus.py` is unchanged. In `agent.md` only the agent's personal name was taken
+out, in the description and in the opening line.
