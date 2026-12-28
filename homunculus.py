@@ -1,0 +1,450 @@
+"""Homunculus: run one agent with two tools, and log every step.
+
+Read it from top to bottom: the agent file, the tools, the log, the loop, the
+model, the command line.
+"""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import sys
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+import yaml
+
+DEFAULT_MAX_TURNS = 10
+MAX_FILE_BYTES = 100_000
+
+
+# --- The agent file ---------------------------------------------------------
+
+# Names used by Claude Code (Read, Edit) and by GitHub Copilot (read, edit and
+# the VS Code forms), in lower case because Copilot ignores case. `Write` is
+# missing on purpose: edit_file cannot create or overwrite a file.
+TOOL_NAMES = {
+    "read": "read_file",
+    "read/readfile": "read_file",
+    "edit": "edit_file",
+    "edit/editfiles": "edit_file",
+    "multiedit": "edit_file",
+}
+USED_SETTINGS = {"name", "description", "model", "tools", "disallowedTools", "maxTurns"}
+
+
+class AgentFileError(Exception):
+    """The agent file cannot be used."""
+
+
+@dataclass
+class Agent:
+    name: str
+    prompt: str
+    tools: list[str]
+    model: str | None = None
+    max_turns: int | None = None
+    unsupported: list[str] = field(default_factory=list)  # tools it lists but does not get
+    ignored: list[str] = field(default_factory=list)  # settings that have no effect here
+    lists_tools: bool = True
+
+
+def load_agent(path):
+    path = Path(path)
+    match = re.match(
+        r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)(.*)",
+        path.read_text(encoding="utf-8-sig"),
+        re.DOTALL | re.MULTILINE,
+    )
+    if not match:
+        raise AgentFileError(f"{path}: no frontmatter between two '---' lines")
+    try:
+        settings = yaml.safe_load(match[1]) or {}
+    except yaml.YAMLError as error:
+        raise AgentFileError(f"{path}: the frontmatter is not valid YAML: {error}") from error
+    if not isinstance(settings, dict):
+        raise AgentFileError(f"{path}: the frontmatter must be a list of settings")
+
+    max_turns = settings.get("maxTurns")
+    if max_turns is not None and (type(max_turns) is not int or max_turns < 1):
+        raise AgentFileError(f"{path}: maxTurns must be a whole number above 0")
+
+    # Copilot accepts a list of models, in order of preference. Take the first.
+    model = settings.get("model")
+    if isinstance(model, list):
+        model = model[0] if model else None
+
+    tools, unsupported = choose_tools(settings.get("tools"), settings.get("disallowedTools"))
+    return Agent(
+        name=str(settings.get("name") or path.name.removesuffix(".md").removesuffix(".agent")),
+        prompt=match[2].strip(),
+        tools=tools,
+        model=str(model) if model else None,
+        max_turns=max_turns,
+        unsupported=unsupported,
+        ignored=sorted(str(key) for key in settings if key not in USED_SETTINGS),
+        lists_tools=settings.get("tools") is not None,
+    )
+
+
+def choose_tools(listed, denied):
+    """Return the tools the agent gets, and the entries that are not supported."""
+    # A limit on a denied tool, as in Edit(docs/**), still denies the whole tool.
+    denied_names = {entry.split("(")[0].strip().lower() for entry in split_list(denied)}
+    denied_tools = {TOOL_NAMES.get(name) for name in denied_names}
+
+    tools, unsupported = [], []
+    for entry in split_list(listed):
+        if entry == "*":
+            found = list(TOOLS)
+        elif entry.lower() in TOOL_NAMES:
+            found = [TOOL_NAMES[entry.lower()]]
+        else:
+            # This includes Read(docs/**): without its limit it would be too much.
+            unsupported.append(entry)
+            continue
+        for tool in found:
+            if tool not in tools and tool not in denied_tools and "*" not in denied_names:
+                tools.append(tool)
+    return tools, unsupported
+
+
+def split_list(value):
+    """Both formats accept a YAML list and a comma-separated string."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = re.split(r",(?![^()]*\))", value)  # not at a comma inside brackets
+    elif not isinstance(value, list):
+        value = [value]
+    return [str(entry).strip() for entry in value if str(entry).strip()]
+
+
+# --- The tools --------------------------------------------------------------
+
+
+class ToolError(Exception):
+    """A tool call failed. The model gets the message and can try again."""
+
+
+def find_file(workspace, path):
+    """Follow `..` and symlinks first, then check where the path ends up."""
+    root = Path(workspace).resolve()
+    target = (root / path).resolve()
+    if not target.is_relative_to(root):
+        raise ToolError(f"{path} is outside the workspace")
+    if not target.is_file():
+        raise ToolError(f"{path} is not a file in the workspace")
+    if target.stat().st_size > MAX_FILE_BYTES:
+        raise ToolError(f"{path} is larger than {MAX_FILE_BYTES} bytes")
+    return target
+
+
+def read_text(file, path):
+    # Decode the bytes directly: read_text() would change Windows line endings.
+    try:
+        return file.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        raise ToolError(f"{path} is not a UTF-8 text file") from None
+
+
+def read_file(workspace, path):
+    return read_text(find_file(workspace, path), path)
+
+
+def edit_file(workspace, path, old_text, new_text):
+    file = find_file(workspace, path)
+    text = read_text(file, path)
+    count = text.count(old_text) if old_text else 0
+    if count != 1:
+        raise ToolError(f"old_text must occur exactly once in {path}, but occurs {count} times")
+    file.write_bytes(text.replace(old_text, new_text).encode("utf-8"))
+    return f"Edited {path}"
+
+
+# Every parameter is a required string.
+TOOLS = {
+    "read_file": {
+        "run": read_file,
+        "description": "Read a UTF-8 text file in the workspace.",
+        "parameters": {"path": "Path of the file, relative to the workspace."},
+    },
+    "edit_file": {
+        "run": edit_file,
+        "description": (
+            "Replace one piece of text in an existing file in the workspace. "
+            "It cannot create a file."
+        ),
+        "parameters": {
+            "path": "Path of the file, relative to the workspace.",
+            "old_text": "The exact text to replace. It must occur exactly once in the file.",
+            "new_text": "The text to put in its place.",
+        },
+    },
+}
+
+
+def run_tool(agent, workspace, call):
+    """Run one tool call and return (ok, content). A failure never stops the run."""
+    try:
+        if call.name not in agent.tools:
+            raise ToolError(f"{call.name} is not a tool of this agent")
+        names = TOOLS[call.name]["parameters"]
+        if not isinstance(call.input, dict) or set(call.input) != set(names):
+            raise ToolError(f"{call.name} needs exactly: {', '.join(names)}")
+        if not all(isinstance(value, str) for value in call.input.values()):
+            raise ToolError(f"{call.name} accepts only text values")
+        return True, TOOLS[call.name]["run"](workspace, **call.input)
+    except ToolError as error:
+        return False, str(error)
+    except Exception as error:
+        return False, f"{type(error).__name__}: {error}"
+
+
+# --- The log ----------------------------------------------------------------
+
+
+class Log:
+    """One JSON line per step, written at once so that a crash loses nothing."""
+
+    def __init__(self, folder):
+        now = datetime.now(UTC)
+        self.run = f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+        self.step = 0
+        self.path = Path(folder) / f"{self.run}.jsonl"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.touch(exist_ok=False)
+
+    def write(self, type, **details):
+        self.step += 1
+        time = datetime.now(UTC).isoformat(timespec="milliseconds")
+        line = {"run": self.run, "step": self.step, "time": time, "type": type, **details}
+        with self.path.open("a", encoding="utf-8", errors="backslashreplace") as file:
+            file.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+# --- The loop ---------------------------------------------------------------
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    input: dict
+
+
+@dataclass
+class Reply:
+    """What the loop needs to know about a model's reply, whoever the vendor is."""
+
+    text: str
+    tool_calls: list[ToolCall]
+    stop: str  # "tool_use" to go on; "final_answer" or another reason to end the run
+    model: str
+    tokens: dict[str, int]
+    raw: object = None  # the vendor's own version, only for the function that made it
+
+
+@dataclass
+class Result:
+    reason: str
+    text: str
+    turns: int
+    tokens: dict[str, int]
+    model: str | None
+
+
+def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None):
+    """Ask the model, run its tools, return the results, until it is done.
+
+    `ask(system, messages, tools, model)` returns a Reply. A message is one of:
+        {"role": "user", "text": ...}
+        {"role": "assistant", "reply": Reply}
+        {"role": "tools", "results": [{"id": ..., "ok": ..., "content": ...}]}
+    """
+    model = model or agent.model
+    max_turns = max_turns or agent.max_turns or DEFAULT_MAX_TURNS
+    tools = {name: TOOLS[name] for name in agent.tools}
+    messages = [{"role": "user", "text": task}]
+    result = Result("turn_limit", "", 0, {}, None)
+    problem = {}
+
+    log.write(
+        "start", agent=agent.name, model=model, tools=agent.tools,
+        unsupported=agent.unsupported, ignored=agent.ignored, max_turns=max_turns, task=task,
+    )
+    try:
+        for turn in range(1, max_turns + 1):
+            reply = ask(agent.prompt, messages, tools, model)
+            result.turns, result.text, result.model = turn, reply.text, reply.model
+            for kind, count in reply.tokens.items():
+                result.tokens[kind] = result.tokens.get(kind, 0) + count
+            log.write(
+                "reply", turn=turn, model=reply.model, text=reply.text,
+                tool_calls=len(reply.tool_calls), stop=reply.stop, tokens=reply.tokens,
+            )
+            if reply.stop != "tool_use":
+                result.reason = reply.stop
+                break
+
+            results = []
+            for call in reply.tool_calls:
+                log.write("tool_call", turn=turn, id=call.id, tool=call.name, input=call.input)
+                ok, content = run_tool(agent, workspace, call)
+                log.write("tool_result", turn=turn, id=call.id, ok=ok, content=content)
+                results.append({"id": call.id, "ok": ok, "content": content})
+            messages.append({"role": "assistant", "reply": reply})
+            messages.append({"role": "tools", "results": results})
+    except KeyboardInterrupt:
+        result.reason = "interrupted"
+    except Exception as error:
+        result.reason = "error"
+        problem = {"error": f"{type(error).__name__}: {error}"}
+        result.text = problem["error"]
+    log.write("end", reason=result.reason, turns=result.turns, tokens=result.tokens, **problem)
+    return result
+
+
+# --- The model --------------------------------------------------------------
+
+
+def ask_claude(system, messages, tools, model):
+    """The only code that knows the Claude API. Another vendor needs its own `ask`."""
+    import anthropic
+
+    aliases = {
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-sonnet-5-6",
+        "haiku": "claude-haiku-5-5",
+        "fable": "claude-fable-5-2",
+    }
+    model = model or "opus"
+    if not model.startswith("claude-"):  # an alias, `inherit`, or another vendor's model
+        model = aliases.get(model.lower(), aliases["opus"])
+
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ANTHROPIC_API_KEY is not set")
+
+    def convert(message):
+        if message["role"] == "user":
+            return {"role": "user", "content": message["text"]}
+        if message["role"] == "assistant":
+            # Unchanged, because Claude's thinking blocks must come back as they were.
+            return {"role": "assistant", "content": message["reply"].raw}
+        return {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": result["id"],
+                    "content": result["content"],
+                    "is_error": not result["ok"],
+                }
+                for result in message["results"]
+            ],
+        }
+
+    request = {
+        "model": model,
+        "max_tokens": 16_000,
+        "messages": [convert(message) for message in messages],
+        "cache_control": {"type": "ephemeral"},  # each turn sends the whole history again
+    }
+    if system:
+        request["system"] = system
+    if tools:
+        request["tools"] = [
+            {
+                "name": name,
+                "description": tool["description"],
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        parameter: {"type": "string", "description": description}
+                        for parameter, description in tool["parameters"].items()
+                    },
+                    "required": list(tool["parameters"]),
+                    "additionalProperties": False,
+                },
+            }
+            for name, tool in tools.items()
+        ]
+
+    try:
+        response = anthropic.Anthropic(api_key=key).messages.create(**request)
+    except anthropic.AnthropicError as error:
+        # The message goes into the log, so make sure that the key does not.
+        message = str(error).replace(key, "[key]")
+        raise RuntimeError(f"{type(error).__name__}: {message}") from None
+
+    usage = response.usage
+    return Reply(
+        text="".join(block.text for block in response.content if block.type == "text"),
+        tool_calls=[
+            ToolCall(block.id, block.name, block.input)
+            for block in response.content
+            if block.type == "tool_use"
+        ],
+        stop="final_answer" if response.stop_reason == "end_turn" else str(response.stop_reason),
+        model=response.model,
+        tokens={
+            "input": usage.input_tokens,
+            "output": usage.output_tokens,
+            "cache_read": usage.cache_read_input_tokens or 0,
+            "cache_write": usage.cache_creation_input_tokens or 0,
+        },
+        raw=response.content,
+    )
+
+
+# --- The command line -------------------------------------------------------
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run one agent on one task.")
+    parser.add_argument("agent", type=Path, help="agent file for Claude Code or GitHub Copilot")
+    parser.add_argument("task", help="what the agent has to do")
+    parser.add_argument("--workspace", type=Path, required=True, help="the only folder it can use")
+    parser.add_argument("--model", help="use this model instead of the one in the agent file")
+    parser.add_argument("--max-turns", type=int, help="use this limit instead of the agent's")
+    options = parser.parse_args()
+
+    logs = Path(__file__).resolve().parent / "logs"
+    workspace = options.workspace.resolve()
+    if not workspace.is_dir():
+        parser.error(f"{options.workspace} is not a folder")
+    if logs.is_relative_to(workspace):
+        parser.error("the workspace holds the logs, so the agent could change them")
+    if options.max_turns is not None and options.max_turns < 1:
+        parser.error("--max-turns must be above 0")
+    try:
+        agent = load_agent(options.agent)
+    except (AgentFileError, OSError, UnicodeDecodeError) as error:
+        parser.error(str(error))
+
+    def note(text):
+        print(text, file=sys.stderr)
+
+    if not agent.lists_tools:
+        note("Warning: the agent file lists no tools, so the agent gets none.")
+    if agent.unsupported:
+        note(f"Tools not supported, so not given: {', '.join(agent.unsupported)}")
+    if agent.ignored:
+        note(f"Settings without effect here: {', '.join(agent.ignored)}")
+
+    log = Log(logs)
+    result = run_agent(
+        agent, options.task, workspace, ask_claude, log, options.model, options.max_turns
+    )
+    print(result.text)
+    note(f"Stopped: {result.reason}. Turns: {result.turns}. Model: {result.model or 'no reply'}")
+    note(f"Tokens: {result.tokens}")
+    note(f"Log: {log.path}")
+    return 0 if result.reason == "final_answer" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

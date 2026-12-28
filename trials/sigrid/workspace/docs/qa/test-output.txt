@@ -1,0 +1,36 @@
+$ node --test
+✔ an order below €50 pays for delivery (1.317125ms)
+✖ an order of exactly €50 ships free (3.259208ms)
+✔ an order above €50 ships free (0.138417ms)
+✔ the total includes delivery (0.122375ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 315.936625
+
+✖ failing tests:
+
+test at tests/delivery.test.js:10:1
+✖ an order of exactly €50 ships free (3.259208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  495 !== 0
+
+      at TestContext.<anonymous> (tests/delivery.test.js:11:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 495,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

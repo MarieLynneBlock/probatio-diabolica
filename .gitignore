@@ -1,0 +1,19 @@
+# Runs: they hold whatever the agent read and wrote
+runs/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+
+# Local settings
+.claude/settings.local.json
+.claude/*.local.*
+CLAUDE.local.md
+.vscode/
+.idea/
+.DS_Store
