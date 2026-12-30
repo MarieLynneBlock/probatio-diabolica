@@ -468,6 +468,15 @@ class CommandTest(TempFolder):
         self.assertEqual(codes, {0, 1}, "one run was guilty and one was not")
         self.assertIn("the same as the earlier one", self.output)
 
+    def test_a_run_that_used_up_its_budget_is_a_mistrial(self):
+        script = [READ_ALL, fix(), answer("All good.")]
+        self.assertEqual(self.run_main("try", self.trial, "--budget", 1, script=script), 2)
+        self.assertIn("Budget for each run: 1 tokens.", self.output)
+        self.assertIn("the run ended with budget", self.output)
+        self.assertNotIn("edit_file", self.output, "the run stopped after the first reply")
+        self.assertEqual(self.run_main("try", self.trial, "--budget", 0), 2)
+        self.assertIn("--budget must be above 0", self.problems)
+
     def test_mistrials_and_problems_exit_with_2(self):
         self.assertEqual(self.run_main("try", self.trial, script=[answer()]), 2)
         self.assertEqual(self.run_main("try", self.root / "missing"), 2)

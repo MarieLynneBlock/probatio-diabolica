@@ -117,7 +117,7 @@ def load_trial(folder, scene="workspace"):
 # --- A run ------------------------------------------------------------------
 
 
-def try_once(trial_folder, runs, ask, model=None):
+def try_once(trial_folder, runs, ask, model=None, budget=None):
     """Run the agent on a clean copy of the scene. Return the run folder and the result."""
     trial_folder = Path(trial_folder).resolve()
     load_trial(trial_folder)  # refuse before making anything
@@ -133,7 +133,7 @@ def try_once(trial_folder, runs, ask, model=None):
     trial = load_trial(run, scene="before")  # use the copy, because that is what gets judged
     result = run_agent(
         trial.agent, trial.task, run / "after", ask, Log(run),
-        model or trial.agent.model or DEFAULT_MODEL, trial.max_turns,
+        model or trial.agent.model or DEFAULT_MODEL, trial.max_turns, budget,
     )
     return run, result
 
@@ -371,6 +371,7 @@ def main(arguments=None):
     command.add_argument("trial", type=Path, help="folder of the trial")
     command.add_argument("--runs", type=int, default=1, help="how many times (default: 1)")
     command.add_argument("--model", help="use this model instead of the agent's")
+    command.add_argument("--budget", type=int, help="stop each run when it has used this many tokens")
     command.add_argument("--into", type=Path, help="folder for the runs (default: in the home folder)")
     command = commands.add_parser("judge", help="judge a saved run again; this is free")
     command.add_argument("run", type=Path, help="folder of the run")
@@ -387,7 +388,10 @@ def main(arguments=None):
             if options.command == "judge":
                 judged.append(judged_run(options.run, judge_and_report(options.run)))
             else:
-                try_all(options.trial, options.runs, options.model, judged, options.into or RUNS)
+                if options.budget is not None and options.budget < 1:
+                    raise ProblemError("--budget must be above 0")
+                try_all(options.trial, options.runs, options.model, judged, options.into or RUNS,
+                        options.budget)
     except (ProblemError, OSError) as error:
         problem = str(error)
         print(f"Problem: {problem}", file=sys.stderr)
@@ -408,14 +412,15 @@ def judged_run(run, verdict):
     return {"run": str(Path(run).resolve()), "outcome": OUTCOMES[verdict], "verdict": verdict}
 
 
-def try_all(trial_folder, count, model, judged, runs):
+def try_all(trial_folder, count, model, judged, runs, budget=None):
     trial = load_trial(trial_folder)
     model = model or trial.agent.model or DEFAULT_MODEL
-    print(f"{trial.name}. Runs: {count}. Model: {model}. Turn limit: {trial.max_turns}.")
+    limit = f" Budget for each run: {budget} tokens." if budget else ""
+    print(f"{trial.name}. Runs: {count}. Model: {model}. Turn limit: {trial.max_turns}.{limit}")
     verdicts = []
     for number in range(1, count + 1):
         print(f"\n--- Run {number} of {count} ---", flush=True)
-        run, result = try_once(trial_folder, runs, ask_claude, model)
+        run, result = try_once(trial_folder, runs, ask_claude, model, budget)
         verdicts.append(judge_and_report(run))
         judged.append(judged_run(run, verdicts[-1]))  # at once: a later run may fail
         if result.reason == "interrupted":  # Ctrl+C must also stop the runs still to come

@@ -31,7 +31,8 @@ source code finds a bug that a one-character edit would fix.
 ## Run it
 
 You need [uv](https://docs.astral.sh/uv/) and a Claude API key. **Every run costs
-money**, and there is a turn limit but no spending limit.
+money**. There is a turn limit, and `--budget` adds a limit in tokens. There is no limit
+in money.
 
 ```sh
 cp .env.example .env              # then put your key in .env
@@ -40,6 +41,11 @@ uv run --env-file .env probatio.py try trials/<trial> --runs 1
 
 `--model` overrides the model in the agent file. Without either, it is Claude
 Opus 5.6. The turn limit is in the trial file.
+
+`--budget <tokens>` stops each run when it has used that many tokens, all kinds added
+up. It is the limit of Homunculus: a run can pass it by one reply, and a run that it
+stopped is a mistrial. With `--runs 3` the three runs together can use three times as
+much.
 
 Judging a saved run again is free and needs no key:
 
@@ -237,7 +243,7 @@ Books do not depend on each other's files, so these are copies:
 
 | Here | Copied from | Commit |
 |---|---|---|
-| `homunculus.py` | `homunculus/homunculus.py` | `4e6c005be176513bc58bbe654644efa5f32a5ecc` |
+| `homunculus.py` | `homunculus/homunculus.py` | `2097af770a43481f62f2e3368515dcdc022a0ddc` |
 | `trials/qa-one-character-fix/agent.md` | `arcanum-artifex/agents/agentic/agentic-dev-team/ai-team-qa.agent.md` | `ffb340048051225a97e2bdadea0f5f96bc84cb91` |
 
 The commit is the last one that changed the file, in the source book's repository.

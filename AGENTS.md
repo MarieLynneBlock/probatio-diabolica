@@ -5,8 +5,8 @@ file, in the order in which a trial happens.
 
 ## Always
 
-- A run with a real model costs money, and there is no spending limit. Ask the user
-  before every `try`. The tests and `judge` need no key and no network.
+- A run with a real model costs money. `--budget` limits the tokens of one run, not the
+  money and not the number of runs. Ask the user before every `try`. The tests and `judge` need no key and no network.
 - Never print, log or commit an API key. The key comes from the environment.
 - Do not open or quote `~/.bibliotheca/probatio` or `runs/` unless asked, and never
   commit a run.
