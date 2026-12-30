@@ -281,13 +281,16 @@ class Result:
     model: str | None
 
 
-def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None):
+def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None, budget=None):
     """Ask the model, run its tools, return the results, until it is done.
 
     `ask(system, messages, tools, model)` returns a Reply. A message is one of:
         {"role": "user", "text": ...}
         {"role": "assistant", "reply": Reply}
         {"role": "tools", "results": [{"id": ..., "ok": ..., "content": ...}]}
+
+    `budget` is a number of tokens, all kinds together. The run stops after the reply
+    that used it up, before the tools of that reply run.
     """
     model = model or agent.model
     max_turns = max_turns or agent.max_turns or DEFAULT_MAX_TURNS
@@ -299,7 +302,8 @@ def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None):
     log.write(
         "start", format=LOG_FORMAT, runner=RUNNER, revision=revision(),
         agent=agent.name, model=model, tools=agent.tools,
-        unsupported=agent.unsupported, ignored=agent.ignored, max_turns=max_turns, task=task,
+        unsupported=agent.unsupported, ignored=agent.ignored, max_turns=max_turns, budget=budget,
+        task=task,
     )
     try:
         for turn in range(1, max_turns + 1):
@@ -314,6 +318,10 @@ def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None):
             )
             if reply.stop != "tool_use":
                 result.reason = reply.stop
+                break
+            # Only a reply says what was used, so the budget can be passed by one reply.
+            if budget is not None and sum(result.tokens.values()) >= budget:
+                result.reason = "budget"
                 break
 
             results = []
@@ -442,6 +450,7 @@ def main(arguments=None):
     parser.add_argument("--workspace", type=Path, required=True, help="the only folder it can use")
     parser.add_argument("--model", help="use this model instead of the one in the agent file")
     parser.add_argument("--max-turns", type=int, help="use this limit instead of the agent's")
+    parser.add_argument("--budget", type=int, help="stop when this many tokens are used, all kinds together")
     parser.add_argument("--logs", type=Path, help="folder for the log (default: logs/ in the home folder)")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     options = parser.parse_args(arguments)
@@ -474,6 +483,8 @@ def main(arguments=None):
         outcome["problem"] = "the workspace holds the logs, so the agent could change them"
     elif options.max_turns is not None and options.max_turns < 1:
         outcome["problem"] = "--max-turns must be above 0"
+    elif options.budget is not None and options.budget < 1:
+        outcome["problem"] = "--budget must be above 0"
     else:
         try:
             agent = load_agent(options.agent)
@@ -491,7 +502,8 @@ def main(arguments=None):
 
     log = Log(logs)
     result = run_agent(
-        agent, options.task, workspace, ask_claude, log, options.model, options.max_turns
+        agent, options.task, workspace, ask_claude, log, options.model, options.max_turns,
+        options.budget,
     )
     outcome |= {
         "result": "done" if result.reason == "final_answer" else "not_done",
