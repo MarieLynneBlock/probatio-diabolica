@@ -23,6 +23,11 @@ LOG_FORMAT = "homunculus-log-1"  # other tools read the log: see the README
 RUNNER = "homunculus"
 
 
+def home():
+    """Where the logs are kept: outside this repository, so that a new clone loses nothing."""
+    return Path(os.environ.get("HOMUNCULUS_HOME", Path.home() / ".bibliotheca" / "homunculus")).expanduser()
+
+
 def revision():
     """Say which version of this loop ran: a fingerprint of this file, with no clock or git."""
     return "sha256:" + hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -426,7 +431,7 @@ def main(arguments=None):
     parser.add_argument("--workspace", type=Path, required=True, help="the only folder it can use")
     parser.add_argument("--model", help="use this model instead of the one in the agent file")
     parser.add_argument("--max-turns", type=int, help="use this limit instead of the agent's")
-    parser.add_argument("--logs", type=Path, help="folder for the log (default: logs/ here)")
+    parser.add_argument("--logs", type=Path, help="folder for the log (default: logs/ in the home folder)")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     options = parser.parse_args(arguments)
 
@@ -449,7 +454,7 @@ def main(arguments=None):
         # 0: the agent finished. 2: it did not, or the run could not start.
         return 0 if outcome["result"] == "done" else 2
 
-    logs = (options.logs or Path(__file__).resolve().parent / "logs").resolve()
+    logs = (options.logs or home() / "logs").resolve()
     workspace = options.workspace.resolve()
     agent = None
     if not workspace.is_dir():
