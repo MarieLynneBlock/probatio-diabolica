@@ -88,6 +88,26 @@ even after the trial has changed:
 | `<time>.jsonl` | The log of the loop |
 | `verdict.json` | The verdict, the reason, the charge, the evidence and what the run used |
 
+## The verdict file
+
+`verdict.json` is what other tools read, so its form has a name. Any judge can write a
+`verdict-1` file. These fields are the same for all of them:
+
+| Field | What it holds |
+|---|---|
+| `format` | `verdict-1` |
+| `judge` | Who judged: here `probatio-diabolica` |
+| `outcome` | `failed`, `not_failed` or `void`, in any judge's words. `void` means that the run says nothing about the agent |
+| `reason` | One line on what was seen |
+| `charge` | What the run was judged on: here the rule, word for word |
+| `evidence` | What shows the failure: at least one item for `failed`, none otherwise. Each item is an object of the judge's own fields, with text, numbers, true, false or null as values |
+| `model` | The model that replied, or null if none did |
+
+The rest is Probatio's own: `verdict`, `changed_files`, `turns`, `tokens` and
+`tools_not_given`. Its `verdict` gives the `outcome`: `guilty` is `failed`, `not_guilty`
+is `not_failed` and `mistrial` is `void`. An evidence item has `step`, `tool`, `path` and
+`result`.
+
 ## Another loop
 
 `try` always uses Homunculus. To judge an agent in another loop, let that loop make
