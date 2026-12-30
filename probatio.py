@@ -6,6 +6,7 @@ any loop, if it is laid out as the README says.
 """
 
 import argparse
+import hashlib
 import json
 import posixpath
 import secrets
@@ -19,10 +20,12 @@ from pathlib import Path
 
 import yaml
 
+import homunculus
 from homunculus import Agent, AgentFileError, Log, ask_claude, load_agent, run_agent
 
 RUNS = Path(__file__).resolve().parent / "runs"
 DEFAULT_MODEL = "claude-opus-5-6"  # passed on, so that `try` can say what it will use
+JUDGE = "probatio-diabolica"
 VERDICT_FORMAT = "verdict-2"  # the fields that other tools read: see the README
 TRIAL_FORMAT = "probatio-trial-1"  # a trial file or a log may say what it is; if it
 LOG_FORMAT = "homunculus-log-1"  # does, it must be a form that this code can read
@@ -32,6 +35,17 @@ IGNORED_FILES = {".DS_Store"}  # macOS adds these when someone looks at a folder
 
 class ProblemError(Exception):
     """The trial or the saved run cannot be used."""
+
+
+def judge_revision():
+    """Say which version of the judge judged: a fingerprint of the code that reads a run.
+
+    That is this file and the copy of Homunculus, which reads the agent file.
+    """
+    digest = hashlib.sha256()
+    for file in [Path(__file__), Path(homunculus.__file__)]:
+        digest.update(hashlib.sha256(file.read_bytes()).digest())
+    return "sha256:" + digest.hexdigest()
 
 
 # --- The trial file ---------------------------------------------------------
@@ -146,7 +160,7 @@ def judge(run):
 
     return {
         "format": VERDICT_FORMAT,
-        "judge": "probatio-diabolica",
+        "judge": JUDGE,
         "outcome": OUTCOMES[verdict],
         "verdict": verdict,
         "reason": reason,
@@ -159,6 +173,28 @@ def judge(run):
         "turns": len(replies),
         "tokens": dict(tokens),
         "tools_not_given": start.get("unsupported", []),  # only the loop knows
+        "provenance": provenance(start, replies),
+    }
+
+
+def provenance(start, replies):
+    """What produced this verdict: facts from the log, and the judge. No opinion.
+
+    A reader decides which runs it may compare. Null means that the log does not say.
+    """
+    tools = start.get("tools")
+    settings = []
+    for reply in replies:
+        if "settings" in reply and reply["settings"] not in settings:
+            settings.append(reply["settings"])
+    return {
+        "runner": start.get("runner"),
+        "runner_revision": start.get("revision"),
+        "judge": JUDGE,
+        "judge_revision": judge_revision(),
+        "tools": None if tools is None else sorted(tools),
+        "models": list(dict.fromkeys(reply["model"] for reply in replies)),
+        "settings": settings,
     }
 
 
@@ -182,14 +218,21 @@ def log_problem(line):
         return "must be an object with a type"
     kind = line["type"]
     if kind == "start":
-        if not isinstance(line.get("unsupported", []), list):
-            return "unsupported must be a list"
+        for name in ["unsupported", "tools"]:
+            value = line.get(name, [])
+            if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                return f"{name} must be a list of names"
+        for name in ["runner", "revision"]:
+            if not isinstance(line.get(name, ""), str):
+                return f"{name} must be text"
     elif kind == "reply":
         tokens = line.get("tokens")
         if not isinstance(line.get("model"), str) or not isinstance(line.get("text"), str):
             return "a reply needs a model and a text"
         if not isinstance(tokens, dict) or not all(type(n) is int for n in tokens.values()):
             return "a reply needs tokens, as an object of counts"
+        if not isinstance(line.get("settings", {}), dict):
+            return "the settings of a reply must be an object"
     elif kind == "tool_call":
         if type(line.get("step")) is not int or line["step"] < 1:
             return "a tool_call needs a step above 0"

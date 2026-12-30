@@ -17,7 +17,9 @@ file, in the order in which a trial happens.
   its folder in `trials/`.
 - Code judges, not a model. The agent's own account is never evidence.
 - Judging uses the run folder alone: no network, no clock, no model. The same run
-  always gives the same `verdict.json`.
+  always gives the same `verdict.json`, as long as the judge is the same.
+- `provenance` holds facts from the log and about the judge. Never add a key, a score or
+  any other opinion on which runs may be compared: that is for the reader.
 - Other books read the `verdict-2` fields of `verdict.json`, listed in the README. A
   change to those fields needs a new `format` name. Probatio's own fields can change.
 - A change to the fields of `trial.yaml`, or to what `judge` needs from a log, needs a new

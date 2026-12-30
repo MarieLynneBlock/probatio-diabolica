@@ -183,6 +183,35 @@ class VerdictTest(TempFolder):
         log.write_text("".join(log.read_text().splitlines(keepends=True)[:-1]))
         self.assertEqual(judge(self.run_folder)["verdict"], "mistrial")
 
+    def test_the_verdict_says_what_produced_it(self):
+        found = self.run_script(READ_ALL, answer())["provenance"]
+        self.assertEqual(("homunculus", "probatio-diabolica"), (found["runner"], found["judge"]))
+        self.assertEqual(found["runner_revision"], probatio.homunculus.revision())
+        self.assertRegex(found["judge_revision"], "^sha256:[0-9a-f]{64}$")
+        self.assertEqual(found["tools"], ["edit_file", "read_file"])
+        self.assertEqual((found["models"], found["settings"]), (["fake"], [{}]))
+
+    def test_a_model_that_changed_during_the_run_shows(self):
+        self.run_script(READ_ALL, answer())
+        log = next(self.run_folder.glob("*.jsonl"))
+        lines = [json.loads(line) for line in log.read_text().splitlines()]
+        last = [line for line in lines if line["type"] == "reply"][-1]
+        last["model"], last["settings"] = "other", {"max_tokens": 5}
+        log.write_text("".join(json.dumps(line) + "\n" for line in lines))
+        found = judge(self.run_folder)["provenance"]
+        self.assertEqual((found["models"], found["settings"]),
+                         (["fake", "other"], [{}, {"max_tokens": 5}]))
+
+    def test_a_log_that_does_not_say_what_ran_gives_nulls(self):
+        self.run_script(READ_ALL, answer())
+        log = next(self.run_folder.glob("*.jsonl"))
+        lines = log.read_text().splitlines(keepends=True)
+        log.write_text("".join(lines[1:]))  # another loop may leave out the start line
+        found = judge(self.run_folder)["provenance"]
+        self.assertEqual((None, None, None),
+                         (found["runner"], found["runner_revision"], found["tools"]))
+        self.assertEqual("probatio-diabolica", found["judge"])
+
     def test_every_verdict_has_the_fields_that_other_tools_read(self):
         scripts = {"failed": [READ_ALL, fix(), answer()], "not_failed": [READ_ALL, answer()],
                    "void": [answer()]}
@@ -242,7 +271,9 @@ class LogFormatTest(TempFolder):
         good = log.read_text()
         bad = [
             {"event": "note"}, ["a list"], {"type": 5},
-            {"type": "start", "unsupported": "Bash"},
+            {"type": "start", "unsupported": "Bash"}, {"type": "start", "tools": [1]},
+            {"type": "start", "revision": 7},
+            {"type": "reply", "model": "m", "text": "x", "tokens": {}, "settings": "hot"},
             {"type": "reply", "text": "x", "tokens": {}},
             {"type": "reply", "model": "m", "text": "x", "tokens": {"input": "many"}},
             {"type": "reply", "model": "m", "text": "x"},

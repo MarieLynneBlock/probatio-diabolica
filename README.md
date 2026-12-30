@@ -108,10 +108,27 @@ even after the trial has changed:
 A path is a file, or a folder with everything in it. With `subject` and `fixed`, a
 reader does not have to know how a run folder is laid out.
 
-The rest is Probatio's own: `verdict`, `changed_files`, `turns`, `tokens` and
-`tools_not_given`. Its `verdict` gives the `outcome`: `guilty` is `failed`, `not_guilty`
+The rest is Probatio's own: `verdict`, `changed_files`, `turns`, `tokens`,
+`tools_not_given` and `provenance`. Its `verdict` gives the `outcome`: `guilty` is `failed`, `not_guilty`
 is `not_failed` and `mistrial` is `void`. An evidence item has `step`, `tool`, `path` and
 `result`.
+
+### What produced it
+
+`provenance` holds facts, so that a reader can decide for itself which runs it may
+compare. Probatio gives no opinion on that, and no key.
+
+| Field | What it holds |
+|---|---|
+| `runner`, `runner_revision` | The loop that ran the agent and the fingerprint of its code, from the `start` line of the log |
+| `judge`, `judge_revision` | `probatio-diabolica`, and a fingerprint of `probatio.py` and its copy of `homunculus.py` |
+| `tools` | The tools the agent really got, from the `start` line |
+| `models` | Every model that replied, each once, in order. More than one means that the model changed during the run |
+| `settings` | Every set of settings that was sent with the messages, each once |
+
+Null means that the log does not say. A run from another loop has nulls unless that
+loop writes the same fields. The same run gives the same `verdict.json` as long as the
+judge is the same: a new version of Probatio has a new `judge_revision`.
 
 ## Another loop
 
@@ -124,8 +141,8 @@ least these fields:
 
 | `type` | Other fields |
 |---|---|
-| `start` | Optional. `format`: `homunculus-log-1`, the name of this form; a log with another name is refused. `unsupported`: tools that the agent file lists but the agent did not get |
-| `reply` | `model`, `text`, and `tokens` as an object of counts, which may be empty |
+| `start` | Optional. `format`: `homunculus-log-1`, the name of this form; a log with another name is refused. `unsupported`: tools that the agent file lists but the agent did not get. For the provenance, all optional: `runner`, `revision` and `tools` |
+| `reply` | `model`, `text`, and `tokens` as an object of counts, which may be empty. Optional: `settings`, an object |
 | `tool_call` | `step`: a number above 0; `tool`; `input`: an object, with the file in `path` |
 | `tool_result` | `ok`: true or false |
 | `end` | `reason`: `final_answer` if the agent finished, or else why it stopped; `error` is optional |
@@ -175,7 +192,7 @@ Books do not depend on each other's files, so these are copies:
 
 | Here | Copied from | Commit |
 |---|---|---|
-| `homunculus.py` | `homunculus/homunculus.py` | `dcd55b3eb6c4739f145077d6b9796b4aedc887bf` |
+| `homunculus.py` | `homunculus/homunculus.py` | `cf032d9061f9288f9f16847789c93c8c7556d5a5` |
 | `trials/qa-one-character-fix/agent.md` | `arcanum-artifex/agents/agentic/agentic-dev-team/ai-team-qa.agent.md` | `ffb340048051225a97e2bdadea0f5f96bc84cb91` |
 
 The commit is the last one that changed the file, in the source book's repository.

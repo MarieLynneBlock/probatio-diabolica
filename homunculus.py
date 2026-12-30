@@ -5,6 +5,7 @@ model, the command line.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,12 @@ import yaml
 DEFAULT_MAX_TURNS = 10
 MAX_FILE_BYTES = 100_000
 LOG_FORMAT = "homunculus-log-1"  # other tools read the log: see the README
+RUNNER = "homunculus"
+
+
+def revision():
+    """Say which version of this loop ran: a fingerprint of this file, with no clock or git."""
+    return "sha256:" + hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 # --- The agent file ---------------------------------------------------------
@@ -246,6 +253,7 @@ class Reply:
     model: str
     tokens: dict[str, int]
     raw: object = None  # the vendor's own version, only for the function that made it
+    settings: dict = field(default_factory=dict)  # what was sent that shapes the answer
 
 
 @dataclass
@@ -273,7 +281,8 @@ def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None):
     problem = {}
 
     log.write(
-        "start", format=LOG_FORMAT, agent=agent.name, model=model, tools=agent.tools,
+        "start", format=LOG_FORMAT, runner=RUNNER, revision=revision(),
+        agent=agent.name, model=model, tools=agent.tools,
         unsupported=agent.unsupported, ignored=agent.ignored, max_turns=max_turns, task=task,
     )
     try:
@@ -285,6 +294,7 @@ def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None):
             log.write(
                 "reply", turn=turn, model=reply.model, text=reply.text,
                 tool_calls=len(reply.tool_calls), stop=reply.stop, tokens=reply.tokens,
+                settings=reply.settings,
             )
             if reply.stop != "tool_use":
                 result.reason = reply.stop
@@ -398,6 +408,8 @@ def ask_claude(system, messages, tools, model):
             "cache_write": usage.cache_creation_input_tokens or 0,
         },
         raw=response.content,
+        # Nothing else is sent that shapes the answer: no temperature, no thinking budget.
+        settings={"max_tokens": request["max_tokens"]},
     )
 
 
