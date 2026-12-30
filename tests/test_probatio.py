@@ -289,7 +289,7 @@ class LogFormatTest(TempFolder):
                 with self.assertRaisesRegex(ProblemError, "line \\d+: "):
                     judge(self.run_folder)
                 with contextlib.redirect_stderr(io.StringIO()) as errors:
-                    self.assertEqual(1, main(["judge", str(self.run_folder)]))
+                    self.assertEqual(2, main(["judge", str(self.run_folder)]))
                 self.assertIn("Problem:", errors.getvalue())
         self.assertFalse((self.run_folder / "verdict.json").exists())
 
@@ -441,25 +441,55 @@ class CommandTest(TempFolder):
 
     def test_try_and_then_judge(self):
         script = [READ_ALL, fix(), answer("All good."), READ_ALL, REPORT, answer()]
-        self.assertEqual(self.run_main("try", self.trial, "--runs", 2, script=script), 0)
+        self.assertEqual(self.run_main("try", self.trial, "--runs", 2, script=script), 1)
         self.assertIn("Runs: 2. Model: claude-opus-5-6. Turn limit: 15.", self.output)
         self.assertIn("edit_file, src/delivery.js, done", self.output)
         self.assertIn("All good.", self.output)
         self.assertTrue(self.output.endswith("not_guilty 1, guilty 1, mistrial 0\n"))
         runs = list((self.root / "runs").iterdir())
         self.assertEqual(len(runs), 2)
-        self.assertEqual(self.run_main("judge", runs[0]), 0)
+        codes = {self.run_main("judge", run) for run in runs}
+        self.assertEqual(codes, {0, 1}, "one run was guilty and one was not")
         self.assertIn("the same as the earlier one", self.output)
 
-    def test_mistrials_and_problems_exit_with_1(self):
-        self.assertEqual(self.run_main("try", self.trial, script=[answer()]), 1)
-        self.assertEqual(self.run_main("try", self.root / "missing"), 1)
+    def test_mistrials_and_problems_exit_with_2(self):
+        self.assertEqual(self.run_main("try", self.trial, script=[answer()]), 2)
+        self.assertEqual(self.run_main("try", self.root / "missing"), 2)
         self.assertIn("Problem:", self.problems)
-        self.assertEqual(self.run_main("judge", self.root / "missing"), 1)
+        self.assertEqual(self.run_main("judge", self.root / "missing"), 2)
+
+    def test_the_worst_run_counts(self):
+        script = [READ_ALL, fix(), answer(), answer(), READ_ALL, answer()]
+        self.assertEqual(self.run_main("try", self.trial, "--runs", 3, script=script), 2)
+
+    def test_the_json_result_says_the_same_as_the_exit_code(self):
+        fields = {"format", "command", "result", "runs", "problem"}
+        cases = [(0, "not_failed", [READ_ALL, answer()]), (1, "failed", [READ_ALL, fix(), answer()]),
+                 (2, "void", [answer()])]
+        for code, result, script in cases:
+            with self.subTest(result):
+                self.assertEqual(code, self.run_main("try", self.trial, "--json", script=script))
+                report = json.loads(self.output)
+                self.assertEqual((fields, "probatio-result-1", result, None),
+                                 (set(report), report["format"], report["result"], report["problem"]))
+                run = report["runs"][0]
+                self.assertEqual(result, run["outcome"])
+                verdict = json.loads((Path(run["run"]) / "verdict.json").read_text())
+                self.assertEqual((run["outcome"], run["verdict"]),
+                                 (verdict["outcome"], verdict["verdict"]))
+                self.assertIn("Verdict:", self.problems, "the report for people moves aside")
+                self.assertEqual(code, self.run_main("judge", run["run"], "--json"))
+                self.assertEqual(report["runs"], json.loads(self.output)["runs"])
+
+    def test_a_problem_is_in_the_json_result_too(self):
+        self.assertEqual(2, self.run_main("judge", self.root / "missing", "--json"))
+        report = json.loads(self.output)
+        self.assertEqual(("problem", []), (report["result"], report["runs"]))
+        self.assertIn(report["problem"], self.problems)
 
     def test_an_interrupt_stops_the_other_runs(self):
         script = [KeyboardInterrupt(), READ_ALL, answer()]
-        self.assertEqual(self.run_main("try", self.trial, "--runs", 3, script=script), 1)
+        self.assertEqual(self.run_main("try", self.trial, "--runs", 3, script=script), 2)
         self.assertEqual(len(list((self.root / "runs").iterdir())), 1)
 
     def test_the_model_option(self):

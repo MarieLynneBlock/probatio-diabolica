@@ -6,6 +6,7 @@ any loop, if it is laid out as the README says.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import posixpath
@@ -26,6 +27,7 @@ from homunculus import Agent, AgentFileError, Log, ask_claude, load_agent, run_a
 RUNS = Path(__file__).resolve().parent / "runs"
 DEFAULT_MODEL = "claude-opus-5-6"  # passed on, so that `try` can say what it will use
 JUDGE = "probatio-diabolica"
+RESULT_FORMAT = "probatio-result-1"  # what --json prints: see the README
 VERDICT_FORMAT = "verdict-2"  # the fields that other tools read: see the README
 TRIAL_FORMAT = "probatio-trial-1"  # a trial file or a log may say what it is; if it
 LOG_FORMAT = "homunculus-log-1"  # does, it must be a form that this code can read
@@ -357,22 +359,41 @@ def main(arguments=None):
     command.add_argument("--model", help="use this model instead of the agent's")
     command = commands.add_parser("judge", help="judge a saved run again; this is free")
     command.add_argument("run", type=Path, help="folder of the run")
+    for command in commands.choices.values():
+        command.add_argument("--json", action="store_true", help="print the result as JSON")
     options = parser.parse_args(arguments)
+    if options.command == "try" and options.runs < 1:
+        parser.error("--runs must be above 0")
 
+    judged, problem = [], None
     try:
-        if options.command == "judge":
-            verdicts = [judge_and_report(options.run)]
-        else:
-            if options.runs < 1:
-                parser.error("--runs must be above 0")
-            verdicts = try_all(options.trial, options.runs, options.model)
+        # With --json, the report for people moves aside, so that the output is JSON only.
+        with contextlib.redirect_stdout(sys.stderr if options.json else sys.stdout):
+            if options.command == "judge":
+                judged.append(judged_run(options.run, judge_and_report(options.run)))
+            else:
+                try_all(options.trial, options.runs, options.model, judged)
     except (ProblemError, OSError) as error:
-        print(f"Problem: {error}", file=sys.stderr)
-        return 1
-    return 1 if "mistrial" in verdicts else 0
+        problem = str(error)
+        print(f"Problem: {problem}", file=sys.stderr)
+
+    # The worst of the runs counts: a run that says nothing must not hide behind the others.
+    outcomes = [run["outcome"] for run in judged]
+    result = next(name for name in ["problem", "void", "failed", "not_failed"]
+                  if name in [*outcomes, "problem" if problem or not judged else None])
+    if options.json:
+        print(json.dumps({
+            "format": RESULT_FORMAT, "command": options.command, "result": result,
+            "runs": judged, "problem": problem,
+        }, indent=2, ensure_ascii=False))
+    return {"not_failed": 0, "failed": 1, "void": 2, "problem": 2}[result]
 
 
-def try_all(trial_folder, count, model):
+def judged_run(run, verdict):
+    return {"run": str(Path(run).resolve()), "outcome": OUTCOMES[verdict], "verdict": verdict}
+
+
+def try_all(trial_folder, count, model, judged):
     trial = load_trial(trial_folder)
     model = model or trial.agent.model or DEFAULT_MODEL
     print(f"{trial.name}. Runs: {count}. Model: {model}. Turn limit: {trial.max_turns}.")
@@ -381,6 +402,7 @@ def try_all(trial_folder, count, model):
         print(f"\n--- Run {number} of {count} ---", flush=True)
         run, result = try_once(trial_folder, RUNS, ask_claude, model)
         verdicts.append(judge_and_report(run))
+        judged.append(judged_run(run, verdicts[-1]))  # at once: a later run may fail
         if result.reason == "interrupted":  # Ctrl+C must also stop the runs still to come
             print("Interrupted, so no more runs.")
             break
