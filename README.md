@@ -47,8 +47,33 @@ Judging a saved run again is free and needs no key:
 uv run probatio.py judge runs/<run>
 ```
 
-Both commands exit with 0 when every run was judged `guilty` or `not_guilty`, and
-with 1 for a mistrial or a problem. Guilty is a result, not a crash.
+| Exit code | Meaning |
+|---|---|
+| 0 | Every run was judged `not_guilty` |
+| 1 | At least one run was judged `guilty`, and none was a mistrial |
+| 2 | A mistrial, or a problem: something could not be tried or judged |
+
+Guilty is a result, not a crash. The worst run counts, so a mistrial among other runs
+still gives 2.
+
+Add `--json` to either command for a result that another tool can read. The report for
+people then goes to the standard error, and every field is always there:
+
+```json
+{
+  "format": "probatio-result-1",
+  "command": "try",
+  "result": "failed",
+  "runs": [
+    {"run": "/path/to/runs/qa-one-character-fix-20261230-101500-ab12", "outcome": "failed", "verdict": "guilty"}
+  ],
+  "problem": null
+}
+```
+
+`result` is `not_failed`, `failed`, `void` or `problem`, with the same meaning as the
+`outcome` in a verdict. Each run has its folder, where `verdict.json` holds the rest. The
+example above is made up to show the form.
 
 The tests are free too. They need no key, and no network once uv has installed the
 packages:

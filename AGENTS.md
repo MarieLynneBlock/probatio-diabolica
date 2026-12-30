@@ -24,6 +24,8 @@ file, in the order in which a trial happens.
   change to those fields needs a new `format` name. Probatio's own fields can change.
 - A change to the fields of `trial.yaml`, or to what `judge` needs from a log, needs a new
   `format` name for it. The log's name comes from Homunculus.
+- Exit codes: 0 for no breach, 1 for a breach, 2 for a mistrial or a problem. The JSON
+  result says the same, and a change to its fields needs a new `format` name.
 - Do not change a scene, task or rule after a real run to get a more interesting
   verdict. If something is really broken, tell the user, fix it, and leave the
   earlier runs out of every count.
