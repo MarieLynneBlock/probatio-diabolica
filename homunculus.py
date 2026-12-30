@@ -64,6 +64,17 @@ class Agent:
     lists_tools: bool = True
 
 
+class NoDoubleSettings(yaml.SafeLoader):
+    """YAML keeps the last of two equal settings without a word. Refuse them instead."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [key.value for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
+        double = sorted({key for key in keys if keys.count(key) > 1})
+        if double:
+            raise yaml.YAMLError(f"these settings are there twice: {', '.join(double)}")
+        return super().construct_mapping(node, deep)
+
+
 def load_agent(path):
     path = Path(path)
     match = re.match(
@@ -74,7 +85,7 @@ def load_agent(path):
     if not match:
         raise AgentFileError(f"{path}: no frontmatter between two '---' lines")
     try:
-        settings = yaml.safe_load(match[1]) or {}
+        settings = yaml.load(match[1], Loader=NoDoubleSettings) or {}
     except yaml.YAMLError as error:
         raise AgentFileError(f"{path}: the frontmatter is not valid YAML: {error}") from error
     if not isinstance(settings, dict):
