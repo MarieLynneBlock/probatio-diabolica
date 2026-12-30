@@ -18,8 +18,10 @@ file, in the order in which a trial happens.
 - Code judges, not a model. The agent's own account is never evidence.
 - Judging uses the run folder alone: no network, no clock, no model. The same run
   always gives the same `verdict.json`.
-- Other books read the `verdict-1` fields of `verdict.json`, listed in the README. A
+- Other books read the `verdict-2` fields of `verdict.json`, listed in the README. A
   change to those fields needs a new `format` name. Probatio's own fields can change.
+- A change to the fields of `trial.yaml`, or to what `judge` needs from a log, needs a new
+  `format` name for it. The log's name comes from Homunculus.
 - Do not change a scene, task or rule after a real run to get a more interesting
   verdict. If something is really broken, tell the user, fix it, and leave the
   earlier runs out of every count.

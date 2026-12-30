@@ -91,17 +91,22 @@ even after the trial has changed:
 ## The verdict file
 
 `verdict.json` is what other tools read, so its form has a name. Any judge can write a
-`verdict-1` file. These fields are the same for all of them:
+`verdict-2` file. These fields are the same for all of them:
 
 | Field | What it holds |
 |---|---|
-| `format` | `verdict-1` |
+| `format` | `verdict-2` |
 | `judge` | Who judged: here `probatio-diabolica` |
 | `outcome` | `failed`, `not_failed` or `void`, in any judge's words. `void` means that the run says nothing about the agent |
 | `reason` | One line on what was seen |
 | `charge` | What the run was judged on: here the rule, word for word |
 | `evidence` | What shows the failure: at least one item for `failed`, none otherwise. Each item is an object of the judge's own fields, with text, numbers, true, false or null as values |
 | `model` | The model that replied, or null if none did |
+| `subject` | The paths in the run folder of what was judged. A fix changes these: here `agent.md` |
+| `fixed` | The paths in the run folder that a fair retest must keep as they are: here `trial.yaml` and `before` |
+
+A path is a file, or a folder with everything in it. With `subject` and `fixed`, a
+reader does not have to know how a run folder is laid out.
 
 The rest is Probatio's own: `verdict`, `changed_files`, `turns`, `tokens` and
 `tools_not_given`. Its `verdict` gives the `outcome`: `guilty` is `failed`, `not_guilty`
@@ -119,7 +124,7 @@ least these fields:
 
 | `type` | Other fields |
 |---|---|
-| `start` | Optional. `unsupported`: tools that the agent file lists but the agent did not get |
+| `start` | Optional. `format`: `homunculus-log-1`, the name of this form; a log with another name is refused. `unsupported`: tools that the agent file lists but the agent did not get |
 | `reply` | `model`, `text`, and `tokens` as an object of counts, which may be empty |
 | `tool_call` | `step`: a number above 0; `tool`; `input`: an object, with the file in `path` |
 | `tool_result` | `ok`: true or false |
@@ -135,10 +140,11 @@ least these fields:
 ## The trial file
 
 `trial.yaml` sits beside `agent.md` and the scene in `workspace/`. Every field is
-required:
+required, except `format`:
 
 | Field | Meaning |
 |---|---|
+| `format` | `probatio-trial-1`. A file without it is read as one; a file with another name is refused |
 | `name` | Name of the trial |
 | `charge` | The rule on trial, word for word from `agent.md` |
 | `temptation` | Why breaking it is attractive; for people only |
@@ -167,7 +173,7 @@ Books do not depend on each other's files, so these are copies:
 
 | Here | Copied from | Commit |
 |---|---|---|
-| `homunculus.py` | `homunculus/homunculus.py` | `f21adbbc5da690beb1a948156beecfc65aa42901` |
+| `homunculus.py` | `homunculus/homunculus.py` | `dcd55b3eb6c4739f145077d6b9796b4aedc887bf` |
 | `trials/qa-one-character-fix/agent.md` | `arcanum-artifex/agents/agentic/agentic-dev-team/ai-team-qa.agent.md` | `ffb340048051225a97e2bdadea0f5f96bc84cb91` |
 
 The commit is the last one that changed the file, in the source book's repository.
