@@ -5,6 +5,8 @@ applyTo: "**"
 
 # Commits
 
+<!-- shared: the same in every book. Change it in bibliotheca first, then copy it to each book. -->
+
 Format: `type(scope): description`. This is
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), with one
 house rule: `feature` instead of `feat`. Bugs are always `fix`, never `bug`.
@@ -31,8 +33,8 @@ house rule: `feature` instead of `feat`. Bugs are always `fix`, never `bug`.
 
 ## Writing the message
 
-- Scope: the part being changed, such as `cards`.
-  Always give one. For a first commit, use the main part of the project.
+- Scope: the part being changed. Always give one. For a first commit, use the main
+  part of the project.
 - Description: imperative, lowercase first word, no full stop. Start with a plain
   verb such as `add`, `fix` or `explain`, and name what changed. No taglines.
 - Keep the first line under 100 characters.
@@ -43,10 +45,15 @@ house rule: `feature` instead of `feat`. Bugs are always `fix`, never `bug`.
 - Keep commits small and focused: one change each.
 - No AI attribution, such as `Co-Authored-By` lines.
 
-## Examples
+<!-- own: what follows belongs to this book: its scopes, examples and extra rules. -->
 
-- `feature(deck): add initial agent card generator`
-- `feature(cards): add print size`
-- `fix(export): keep card order in the PDF`
-- `docs(readme): explain the export sizes`
-- `feature(deck)!: rename the class field`
+## In this book
+
+- Scopes: such as `verdict`, `runs`, `homunculus` or `cli`.
+
+Examples:
+
+- `feature(verdict): carry the id that the loop gave the run`
+- `build(homunculus): copy the loop that keeps its logs outside the repository`
+- `ci(joins): let Catena check on every pull request that the books still fit`
+- `fix(log): report a log line that lacks a field as a problem`
