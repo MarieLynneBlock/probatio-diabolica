@@ -130,6 +130,7 @@ somewhere else than [the usual folder](#where-it-keeps-things):
 | `model` | The model that replied, or null if none did |
 | `subject` | The paths in the run folder of what was judged. A fix changes these: here `agent.md` |
 | `fixed` | The paths in the run folder that a fair retest must keep as they are: here `trial.yaml` and `before` |
+| `work` | The id of this piece of work, or null. The loop that ran the agent made it: it is the `run` in every line of the log. Whoever writes about this run copies it, and nobody makes another |
 
 A path is a file, or a folder with everything in it. With `subject` and `fixed`, a
 reader does not have to know how a run folder is laid out.
@@ -192,6 +193,8 @@ least these fields:
 - Log reading a file as `read_file` and editing one as `edit_file`, whatever the loop
   calls them. Write `path` relative to the workspace.
 - Put each `tool_result` directly after its `tool_call`, also for parallel calls.
+- Give every line the same `run`, a name for this run that no other run has. It becomes
+  the `work` in the verdict. A log with two names is a problem.
 - `end` is the last line. Without it, a run with no breach is a mistrial.
 - A line without a `type`, or without one of the fields above, is a problem and gives no
   verdict. A line of another `type` is left alone.

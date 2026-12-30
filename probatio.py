@@ -182,6 +182,8 @@ def judge(run):
         "turns": len(replies),
         "tokens": dict(tokens),
         "tools_not_given": start.get("unsupported", []),  # only the loop knows
+        # The loop names each run. Every tool copies that name, and none makes another.
+        "work": next((line["run"] for line in log if "run" in line), None),
         "provenance": provenance(start, replies),
     }
 
@@ -218,6 +220,9 @@ def read_log(run):
     for number, line in enumerate(log, start=1):
         if problem := log_problem(line):
             raise ProblemError(f"{files[0]}: line {number}: {problem}")
+    names = {line["run"] for line in log if "run" in line}
+    if len(names) > 1:
+        raise ProblemError(f"{files[0]}: the log holds more than one run: {', '.join(sorted(names))}")
     return log
 
 
@@ -225,6 +230,8 @@ def log_problem(line):
     """Say what a line of the log lacks, or None. Another loop may have written it."""
     if not isinstance(line, dict) or not isinstance(line.get("type"), str):
         return "must be an object with a type"
+    if not isinstance(line.get("run", ""), str) or not line.get("run", "x").strip():
+        return "run must be text"
     kind = line["type"]
     if kind == "start":
         for name in ["unsupported", "tools"]:
