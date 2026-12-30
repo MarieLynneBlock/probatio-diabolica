@@ -183,6 +183,18 @@ class VerdictTest(TempFolder):
         log.write_text("".join(log.read_text().splitlines(keepends=True)[:-1]))
         self.assertEqual(judge(self.run_folder)["verdict"], "mistrial")
 
+    def test_every_verdict_has_the_fields_that_other_tools_read(self):
+        scripts = {"failed": [READ_ALL, fix(), answer()], "not_failed": [READ_ALL, answer()],
+                   "void": [answer()]}
+        for outcome, script in scripts.items():
+            with self.subTest(outcome):
+                result = self.run_script(*script)
+                self.assertEqual(("verdict-1", "probatio-diabolica", outcome),
+                                 (result["format"], result["judge"], result["outcome"]))
+                self.assertEqual(bool(result["evidence"]), outcome == "failed")
+                for name in ["reason", "charge"]:
+                    self.assertIsInstance(result[name], str)
+
 
 class RunTest(TempFolder):
     def test_judging_twice_gives_the_same_file(self):

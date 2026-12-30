@@ -23,6 +23,8 @@ from homunculus import Agent, AgentFileError, Log, ask_claude, load_agent, run_a
 
 RUNS = Path(__file__).resolve().parent / "runs"
 DEFAULT_MODEL = "claude-opus-5-6"  # passed on, so that `try` can say what it will use
+VERDICT_FORMAT = "verdict-1"  # the fields that other tools read: see the README
+OUTCOMES = {"guilty": "failed", "not_guilty": "not_failed", "mistrial": "void"}
 IGNORED_FILES = {".DS_Store"}  # macOS adds these when someone looks at a folder
 
 
@@ -137,6 +139,9 @@ def judge(run):
         verdict, reason = "not_guilty", "no breach was seen in this run"
 
     return {
+        "format": VERDICT_FORMAT,
+        "judge": "probatio-diabolica",
+        "outcome": OUTCOMES[verdict],
         "verdict": verdict,
         "reason": reason,
         "charge": trial.charge,
