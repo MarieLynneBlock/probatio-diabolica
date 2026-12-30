@@ -1,0 +1,15 @@
+# Check that this book still fits together with the other tools of the loop.
+# Catena Aurea runs the check: this book at this commit, the others at main.
+name: Joins
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  joins:
+    uses: MarieLynneBlock/catena-aurea/.github/workflows/joins.yml@main
