@@ -189,11 +189,13 @@ class VerdictTest(TempFolder):
         for outcome, script in scripts.items():
             with self.subTest(outcome):
                 result = self.run_script(*script)
-                self.assertEqual(("verdict-1", "probatio-diabolica", outcome),
+                self.assertEqual(("verdict-2", "probatio-diabolica", outcome),
                                  (result["format"], result["judge"], result["outcome"]))
                 self.assertEqual(bool(result["evidence"]), outcome == "failed")
                 for name in ["reason", "charge"]:
                     self.assertIsInstance(result[name], str)
+                for path in [*result["subject"], *result["fixed"]]:
+                    self.assertTrue((self.run_folder / path).exists(), path)
 
 
 class RunTest(TempFolder):

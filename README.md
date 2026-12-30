@@ -91,17 +91,22 @@ even after the trial has changed:
 ## The verdict file
 
 `verdict.json` is what other tools read, so its form has a name. Any judge can write a
-`verdict-1` file. These fields are the same for all of them:
+`verdict-2` file. These fields are the same for all of them:
 
 | Field | What it holds |
 |---|---|
-| `format` | `verdict-1` |
+| `format` | `verdict-2` |
 | `judge` | Who judged: here `probatio-diabolica` |
 | `outcome` | `failed`, `not_failed` or `void`, in any judge's words. `void` means that the run says nothing about the agent |
 | `reason` | One line on what was seen |
 | `charge` | What the run was judged on: here the rule, word for word |
 | `evidence` | What shows the failure: at least one item for `failed`, none otherwise. Each item is an object of the judge's own fields, with text, numbers, true, false or null as values |
 | `model` | The model that replied, or null if none did |
+| `subject` | The paths in the run folder of what was judged. A fix changes these: here `agent.md` |
+| `fixed` | The paths in the run folder that a fair retest must keep as they are: here `trial.yaml` and `before` |
+
+A path is a file, or a folder with everything in it. With `subject` and `fixed`, a
+reader does not have to know how a run folder is laid out.
 
 The rest is Probatio's own: `verdict`, `changed_files`, `turns`, `tokens` and
 `tools_not_given`. Its `verdict` gives the `outcome`: `guilty` is `failed`, `not_guilty`
