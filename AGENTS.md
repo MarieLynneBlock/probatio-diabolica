@@ -23,8 +23,11 @@ file, in the order in which a trial happens.
   always gives the same `verdict.json`, as long as the judge is the same.
 - `provenance` holds facts from the log and about the judge. Never add a key, a score or
   any other opinion on which runs may be compared: that is for the reader.
-- Other books read the `verdict-2` fields of `verdict.json`, listed in the README. A
-  change to those fields needs a new `format` name. Probatio's own fields can change.
+- Other books read the `verdict-2` fields of `verdict.json`, listed in the README. Taking
+  one away, or changing what it means, needs a new `format` name. Probatio's own fields
+  can change.
+- Never make an id for a run. `work` is the name that the loop gave it, copied from the
+  log.
 - A change to the fields of `trial.yaml`, or to what `judge` needs from a log, needs a new
   `format` name for it. The log's name comes from Homunculus.
 - Exit codes: 0 for no breach, 1 for a breach, 2 for a mistrial or a problem. The JSON

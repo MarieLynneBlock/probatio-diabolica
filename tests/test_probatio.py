@@ -184,6 +184,21 @@ class VerdictTest(TempFolder):
         log.write_text("".join(log.read_text().splitlines(keepends=True)[:-1]))
         self.assertEqual(judge(self.run_folder)["verdict"], "mistrial")
 
+    def test_the_verdict_carries_the_name_that_the_loop_gave_the_run(self):
+        result = self.run_script(READ_ALL, answer())
+        log = next(self.run_folder.glob("*.jsonl"))
+        lines = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual({result["work"]}, {line["run"] for line in lines})
+        self.assertEqual(log.stem, result["work"])
+        # Another loop may leave the name out. Two names in one log are a problem.
+        log.write_text("".join(json.dumps({k: v for k, v in line.items() if k != "run"}) + "\n"
+                               for line in lines))
+        self.assertIsNone(judge(self.run_folder)["work"])
+        lines[-1]["run"] = "another"
+        log.write_text("".join(json.dumps(line) + "\n" for line in lines))
+        with self.assertRaisesRegex(ProblemError, "more than one run"):
+            judge(self.run_folder)
+
     def test_the_verdict_says_what_produced_it(self):
         found = self.run_script(READ_ALL, answer())["provenance"]
         self.assertEqual(("homunculus", "probatio-diabolica"), (found["runner"], found["judge"]))
@@ -271,7 +286,7 @@ class LogFormatTest(TempFolder):
         log = next(self.run_folder.glob("*.jsonl"))
         good = log.read_text()
         bad = [
-            {"event": "note"}, ["a list"], {"type": 5},
+            {"event": "note"}, ["a list"], {"type": 5}, {"type": "note", "run": 7},
             {"type": "start", "unsupported": "Bash"}, {"type": "start", "tools": [1]},
             {"type": "start", "revision": 7},
             {"type": "reply", "model": "m", "text": "x", "tokens": {}, "settings": "hot"},
