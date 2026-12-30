@@ -134,6 +134,8 @@ least these fields:
   calls them. Write `path` relative to the workspace.
 - Put each `tool_result` directly after its `tool_call`, also for parallel calls.
 - `end` is the last line. Without it, a run with no breach is a mistrial.
+- A line without a `type`, or without one of the fields above, is a problem and gives no
+  verdict. A line of another `type` is left alone.
 - Other tools may be logged under their own names. Only their effect on the files is
   judged, so an edit through a shell counts if the file is different at the end.
 

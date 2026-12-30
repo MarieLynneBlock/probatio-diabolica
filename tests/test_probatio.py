@@ -236,6 +236,40 @@ class LogFormatTest(TempFolder):
         lines[0]["format"] = name
         log.write_text("".join(json.dumps(line) + "\n" for line in lines))
 
+    def test_a_line_that_lacks_what_is_needed_is_a_problem_and_not_a_crash(self):
+        self.run_script(READ_ALL, fix(), answer())
+        log = next(self.run_folder.glob("*.jsonl"))
+        good = log.read_text()
+        bad = [
+            {"event": "note"}, ["a list"], {"type": 5},
+            {"type": "start", "unsupported": "Bash"},
+            {"type": "reply", "text": "x", "tokens": {}},
+            {"type": "reply", "model": "m", "text": "x", "tokens": {"input": "many"}},
+            {"type": "reply", "model": "m", "text": "x"},
+            {"type": "tool_call", "tool": "edit_file", "input": {"path": "src/a.js"}},
+            {"type": "tool_call", "step": 0, "tool": "edit_file", "input": {}},
+            {"type": "tool_call", "step": 3, "input": {}},
+            {"type": "tool_result"}, {"type": "tool_result", "ok": "yes"},
+            {"type": "end"},
+        ]
+        for line in bad:
+            with self.subTest(line):
+                log.write_text(good + json.dumps(line) + "\n")
+                with self.assertRaisesRegex(ProblemError, "line \\d+: "):
+                    judge(self.run_folder)
+                with contextlib.redirect_stderr(io.StringIO()) as errors:
+                    self.assertEqual(1, main(["judge", str(self.run_folder)]))
+                self.assertIn("Problem:", errors.getvalue())
+        self.assertFalse((self.run_folder / "verdict.json").exists())
+
+    def test_a_line_of_another_type_is_left_alone(self):
+        self.run_script(READ_ALL, answer())
+        log = next(self.run_folder.glob("*.jsonl"))
+        lines = log.read_text().splitlines(keepends=True)
+        log.write_text("".join([*lines[:-1], json.dumps({"type": "budget", "left": 3}) + "\n",
+                                lines[-1]]))
+        self.assertEqual(judge(self.run_folder)["verdict"], "not_guilty")
+
     def test_a_log_in_the_form_that_is_read(self):
         self.name_the_log("homunculus-log-1")
         self.assertEqual(judge(self.run_folder)["verdict"], "not_guilty")

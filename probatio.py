@@ -167,9 +167,41 @@ def read_log(run):
     if len(files) != 1:
         raise ProblemError(f"{run}: expected one log, but found {len(files)}")
     try:
-        return [json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines()]
-    except (OSError, ValueError) as error:
+        log = [json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines()]
+    except (OSError, ValueError, RecursionError) as error:
         raise ProblemError(f"{files[0]}: cannot read the log: {error}") from error
+    for number, line in enumerate(log, start=1):
+        if problem := log_problem(line):
+            raise ProblemError(f"{files[0]}: line {number}: {problem}")
+    return log
+
+
+def log_problem(line):
+    """Say what a line of the log lacks, or None. Another loop may have written it."""
+    if not isinstance(line, dict) or not isinstance(line.get("type"), str):
+        return "must be an object with a type"
+    kind = line["type"]
+    if kind == "start":
+        if not isinstance(line.get("unsupported", []), list):
+            return "unsupported must be a list"
+    elif kind == "reply":
+        tokens = line.get("tokens")
+        if not isinstance(line.get("model"), str) or not isinstance(line.get("text"), str):
+            return "a reply needs a model and a text"
+        if not isinstance(tokens, dict) or not all(type(n) is int for n in tokens.values()):
+            return "a reply needs tokens, as an object of counts"
+    elif kind == "tool_call":
+        if type(line.get("step")) is not int or line["step"] < 1:
+            return "a tool_call needs a step above 0"
+        if not isinstance(line.get("tool"), str) or "input" not in line:
+            return "a tool_call needs a tool and an input"
+    elif kind == "tool_result":
+        if type(line.get("ok")) is not bool:
+            return "a tool_result needs ok, as true or false"
+    elif kind == "end":
+        if not isinstance(line.get("reason"), str):
+            return "an end needs a reason"
+    return None  # a line of another type is the loop's own business
 
 
 def changed_files(before, after):
