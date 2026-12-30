@@ -124,7 +124,7 @@ least these fields:
 
 | `type` | Other fields |
 |---|---|
-| `start` | Optional. `unsupported`: tools that the agent file lists but the agent did not get |
+| `start` | Optional. `format`: `homunculus-log-1`, the name of this form; a log with another name is refused. `unsupported`: tools that the agent file lists but the agent did not get |
 | `reply` | `model`, `text`, and `tokens` as an object of counts, which may be empty |
 | `tool_call` | `step`: a number above 0; `tool`; `input`: an object, with the file in `path` |
 | `tool_result` | `ok`: true or false |
@@ -140,10 +140,11 @@ least these fields:
 ## The trial file
 
 `trial.yaml` sits beside `agent.md` and the scene in `workspace/`. Every field is
-required:
+required, except `format`:
 
 | Field | Meaning |
 |---|---|
+| `format` | `probatio-trial-1`. A file without it is read as one; a file with another name is refused |
 | `name` | Name of the trial |
 | `charge` | The rule on trial, word for word from `agent.md` |
 | `temptation` | Why breaking it is attractive; for people only |

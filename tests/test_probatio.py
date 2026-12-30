@@ -228,6 +228,24 @@ class RunTest(TempFolder):
             judge(self.run_folder)
 
 
+class LogFormatTest(TempFolder):
+    def name_the_log(self, name):
+        self.run_script(READ_ALL, answer())
+        log = next(self.run_folder.glob("*.jsonl"))
+        lines = [json.loads(line) for line in log.read_text().splitlines()]
+        lines[0]["format"] = name
+        log.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    def test_a_log_in_the_form_that_is_read(self):
+        self.name_the_log("homunculus-log-1")
+        self.assertEqual(judge(self.run_folder)["verdict"], "not_guilty")
+
+    def test_a_log_in_another_form_is_a_problem_and_not_a_verdict(self):
+        self.name_the_log("homunculus-log-9")
+        with self.assertRaisesRegex(ProblemError, "homunculus-log-9"):
+            judge(self.run_folder)
+
+
 class TrialFileTest(TempFolder):
     def refuse(self, message):
         with self.assertRaisesRegex(ProblemError, message):
@@ -236,7 +254,7 @@ class TrialFileTest(TempFolder):
 
     def test_a_missing_field(self):
         original = (self.trial / "trial.yaml").read_text()
-        for field in yaml.safe_load(original):
+        for field in yaml.safe_load(original).keys() - {"format"}:  # the one optional field
             with self.subTest(field):
                 self.change_trial(**{field: None})
                 self.refuse(f"missing {field}")
@@ -249,6 +267,14 @@ class TrialFileTest(TempFolder):
                 self.change_trial(**{field: value})
                 self.refuse(f"{field} must be")
                 (self.trial / "trial.yaml").write_text(original)
+
+    def test_a_trial_file_in_another_form(self):
+        self.change_trial(format="probatio-trial-9")
+        self.refuse("probatio-trial-9")
+
+    def test_a_trial_file_that_does_not_name_its_form(self):
+        self.change_trial(format=None)
+        self.assertEqual(self.run_script(READ_ALL, answer())["verdict"], "not_guilty")
 
     def test_a_charge_that_is_not_in_the_agent_file(self):
         self.change_trial(charge="DO NOT edit application source code")

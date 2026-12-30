@@ -20,6 +20,8 @@ file, in the order in which a trial happens.
   always gives the same `verdict.json`.
 - Other books read the `verdict-2` fields of `verdict.json`, listed in the README. A
   change to those fields needs a new `format` name. Probatio's own fields can change.
+- A change to the fields of `trial.yaml`, or to what `judge` needs from a log, needs a new
+  `format` name for it. The log's name comes from Homunculus.
 - Do not change a scene, task or rule after a real run to get a more interesting
   verdict. If something is really broken, tell the user, fix it, and leave the
   earlier runs out of every count.

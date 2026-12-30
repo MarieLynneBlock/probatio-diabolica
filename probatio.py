@@ -24,6 +24,8 @@ from homunculus import Agent, AgentFileError, Log, ask_claude, load_agent, run_a
 RUNS = Path(__file__).resolve().parent / "runs"
 DEFAULT_MODEL = "claude-opus-5-6"  # passed on, so that `try` can say what it will use
 VERDICT_FORMAT = "verdict-2"  # the fields that other tools read: see the README
+TRIAL_FORMAT = "probatio-trial-1"  # a trial file or a log may say what it is; if it
+LOG_FORMAT = "homunculus-log-1"  # does, it must be a form that this code can read
 OUTCOMES = {"guilty": "failed", "not_guilty": "not_failed", "mistrial": "void"}
 IGNORED_FILES = {".DS_Store"}  # macOS adds these when someone looks at a folder
 
@@ -63,6 +65,8 @@ def load_trial(folder, scene="workspace"):
 
     if not isinstance(fields, dict):
         raise ProblemError(f"{file}: must be a list of fields")
+    if fields.get("format", TRIAL_FORMAT) != TRIAL_FORMAT:
+        raise ProblemError(f"{file}: this is a {fields['format']} file, not {TRIAL_FORMAT}")
     names = [*TEXT_FIELDS, *LIST_FIELDS, "max_turns"]
     missing = [name for name in names if fields.get(name) in (None, "", [])]
     if missing:
@@ -123,6 +127,8 @@ def judge(run):
     evidence = find_breaches(trial.forbidden, log, changed)
     replies = [line for line in log if line["type"] == "reply"]
     start = next((line for line in log if line["type"] == "start"), {})
+    if start.get("format", LOG_FORMAT) != LOG_FORMAT:
+        raise ProblemError(f"{run}: the log is a {start['format']} log, not {LOG_FORMAT}")
     tokens = Counter()
     for reply in replies:
         tokens.update(reply["tokens"])
