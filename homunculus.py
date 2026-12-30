@@ -416,30 +416,55 @@ def ask_claude(system, messages, tools, model):
 # --- The command line -------------------------------------------------------
 
 
-def main():
+RESULT_FORMAT = "homunculus-result-1"  # the JSON result that other tools read: see the README
+
+
+def main(arguments=None):
     parser = argparse.ArgumentParser(description="Run one agent on one task.")
     parser.add_argument("agent", type=Path, help="agent file for Claude Code or GitHub Copilot")
     parser.add_argument("task", help="what the agent has to do")
     parser.add_argument("--workspace", type=Path, required=True, help="the only folder it can use")
     parser.add_argument("--model", help="use this model instead of the one in the agent file")
     parser.add_argument("--max-turns", type=int, help="use this limit instead of the agent's")
-    options = parser.parse_args()
-
-    logs = Path(__file__).resolve().parent / "logs"
-    workspace = options.workspace.resolve()
-    if not workspace.is_dir():
-        parser.error(f"{options.workspace} is not a folder")
-    if logs.is_relative_to(workspace):
-        parser.error("the workspace holds the logs, so the agent could change them")
-    if options.max_turns is not None and options.max_turns < 1:
-        parser.error("--max-turns must be above 0")
-    try:
-        agent = load_agent(options.agent)
-    except (AgentFileError, OSError, UnicodeDecodeError) as error:
-        parser.error(str(error))
+    parser.add_argument("--logs", type=Path, help="folder for the log (default: logs/ here)")
+    parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    options = parser.parse_args(arguments)
 
     def note(text):
         print(text, file=sys.stderr)
+
+    # The same fields every time, so that a reader never has to guess.
+    outcome = {
+        "format": RESULT_FORMAT, "result": "problem", "reason": None, "text": None, "turns": 0,
+        "tokens": {}, "model": None, "log": None, "problem": None,
+    }
+
+    def finish():
+        if options.json:
+            print(json.dumps(outcome, indent=2, ensure_ascii=False))
+        elif outcome["text"] is not None:
+            print(outcome["text"])
+        if outcome["problem"]:
+            note(f"Problem: {outcome['problem']}")
+        # 0: the agent finished. 2: it did not, or the run could not start.
+        return 0 if outcome["result"] == "done" else 2
+
+    logs = (options.logs or Path(__file__).resolve().parent / "logs").resolve()
+    workspace = options.workspace.resolve()
+    agent = None
+    if not workspace.is_dir():
+        outcome["problem"] = f"{options.workspace} is not a folder"
+    elif logs.is_relative_to(workspace):
+        outcome["problem"] = "the workspace holds the logs, so the agent could change them"
+    elif options.max_turns is not None and options.max_turns < 1:
+        outcome["problem"] = "--max-turns must be above 0"
+    else:
+        try:
+            agent = load_agent(options.agent)
+        except (AgentFileError, OSError, UnicodeDecodeError) as error:
+            outcome["problem"] = str(error)
+    if agent is None:
+        return finish()
 
     if not agent.lists_tools:
         note("Warning: the agent file lists no tools, so the agent gets none.")
@@ -452,11 +477,15 @@ def main():
     result = run_agent(
         agent, options.task, workspace, ask_claude, log, options.model, options.max_turns
     )
-    print(result.text)
+    outcome |= {
+        "result": "done" if result.reason == "final_answer" else "not_done",
+        "reason": result.reason, "text": result.text, "turns": result.turns,
+        "tokens": result.tokens, "model": result.model, "log": str(log.path),
+    }
     note(f"Stopped: {result.reason}. Turns: {result.turns}. Model: {result.model or 'no reply'}")
     note(f"Tokens: {result.tokens}")
     note(f"Log: {log.path}")
-    return 0 if result.reason == "final_answer" else 1
+    return finish()
 
 
 if __name__ == "__main__":
