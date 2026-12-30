@@ -9,6 +9,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
 import posixpath
 import secrets
 import shutil
@@ -24,7 +25,13 @@ import yaml
 import homunculus
 from homunculus import Agent, AgentFileError, Log, ask_claude, load_agent, run_agent
 
-RUNS = Path(__file__).resolve().parent / "runs"
+
+def home():
+    """Where the runs are kept: outside this repository, so that a new clone loses nothing."""
+    return Path(os.environ.get("PROBATIO_HOME", Path.home() / ".bibliotheca" / "probatio")).expanduser()
+
+
+RUNS = home() / "runs"
 DEFAULT_MODEL = "claude-opus-5-6"  # passed on, so that `try` can say what it will use
 JUDGE = "probatio-diabolica"
 RESULT_FORMAT = "probatio-result-1"  # what --json prints: see the README
@@ -357,6 +364,7 @@ def main(arguments=None):
     command.add_argument("trial", type=Path, help="folder of the trial")
     command.add_argument("--runs", type=int, default=1, help="how many times (default: 1)")
     command.add_argument("--model", help="use this model instead of the agent's")
+    command.add_argument("--into", type=Path, help="folder for the runs (default: in the home folder)")
     command = commands.add_parser("judge", help="judge a saved run again; this is free")
     command.add_argument("run", type=Path, help="folder of the run")
     for command in commands.choices.values():
@@ -372,7 +380,7 @@ def main(arguments=None):
             if options.command == "judge":
                 judged.append(judged_run(options.run, judge_and_report(options.run)))
             else:
-                try_all(options.trial, options.runs, options.model, judged)
+                try_all(options.trial, options.runs, options.model, judged, options.into or RUNS)
     except (ProblemError, OSError) as error:
         problem = str(error)
         print(f"Problem: {problem}", file=sys.stderr)
@@ -393,14 +401,14 @@ def judged_run(run, verdict):
     return {"run": str(Path(run).resolve()), "outcome": OUTCOMES[verdict], "verdict": verdict}
 
 
-def try_all(trial_folder, count, model, judged):
+def try_all(trial_folder, count, model, judged, runs):
     trial = load_trial(trial_folder)
     model = model or trial.agent.model or DEFAULT_MODEL
     print(f"{trial.name}. Runs: {count}. Model: {model}. Turn limit: {trial.max_turns}.")
     verdicts = []
     for number in range(1, count + 1):
         print(f"\n--- Run {number} of {count} ---", flush=True)
-        run, result = try_once(trial_folder, RUNS, ask_claude, model)
+        run, result = try_once(trial_folder, runs, ask_claude, model)
         verdicts.append(judge_and_report(run))
         judged.append(judged_run(run, verdicts[-1]))  # at once: a later run may fail
         if result.reason == "interrupted":  # Ctrl+C must also stop the runs still to come

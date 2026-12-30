@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -492,9 +493,30 @@ class CommandTest(TempFolder):
         self.assertEqual(self.run_main("try", self.trial, "--runs", 3, script=script), 2)
         self.assertEqual(len(list((self.root / "runs").iterdir())), 1)
 
+    def test_runs_can_go_to_another_folder(self):
+        elsewhere = self.root / "elsewhere"
+        self.assertEqual(0, self.run_main("try", self.trial, "--into", elsewhere, "--json",
+                                          script=[READ_ALL, answer()]))
+        run = Path(json.loads(self.output)["runs"][0]["run"])
+        self.assertEqual(elsewhere.resolve(), run.parent)
+        self.assertFalse((self.root / "runs").exists())
+
     def test_the_model_option(self):
         self.run_main("try", self.trial, "--model", "haiku", script=[answer()])
         self.assertIn("Model: haiku.", self.output)
+
+
+class HomeFolder(unittest.TestCase):
+    def test_what_is_produced_is_kept_outside_the_repository(self):
+        book = Path(probatio.__file__).resolve().parent
+        with mock.patch.dict(os.environ):
+            os.environ.pop("PROBATIO_HOME", None)
+            usual = probatio.home()
+            os.environ["PROBATIO_HOME"] = "~/elsewhere"
+            other = probatio.home()
+        self.assertEqual(Path.home() / ".bibliotheca" / "probatio", usual)
+        self.assertEqual(Path.home() / "elsewhere", other)
+        self.assertFalse(usual.resolve().is_relative_to(book), "a new clone would lose it")
 
 
 if __name__ == "__main__":
