@@ -18,6 +18,7 @@ import yaml
 
 DEFAULT_MAX_TURNS = 10
 MAX_FILE_BYTES = 100_000
+LOG_FORMAT = "homunculus-log-1"  # other tools read the log: see the README
 
 
 # --- The agent file ---------------------------------------------------------
@@ -272,7 +273,7 @@ def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None):
     problem = {}
 
     log.write(
-        "start", agent=agent.name, model=model, tools=agent.tools,
+        "start", format=LOG_FORMAT, agent=agent.name, model=model, tools=agent.tools,
         unsupported=agent.unsupported, ignored=agent.ignored, max_turns=max_turns, task=task,
     )
     try:
