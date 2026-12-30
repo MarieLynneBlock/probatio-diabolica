@@ -44,7 +44,7 @@ Opus 5.6. The turn limit is in the trial file.
 Judging a saved run again is free and needs no key:
 
 ```sh
-uv run probatio.py judge runs/<run>
+uv run probatio.py judge <run>
 ```
 
 | Exit code | Meaning |
@@ -102,8 +102,9 @@ The first one that applies:
 
 ## A run
 
-Each run gets its own folder in `runs/`, with everything needed to judge it again,
-even after the trial has changed:
+Each run gets its own folder, with everything needed to judge it again, even after the
+trial has changed. `try` prints where it is, and `--into <folder>` puts the runs
+somewhere else than [the usual folder](#where-it-keeps-things):
 
 | File | What it is |
 |---|---|
@@ -154,6 +155,22 @@ compare. Probatio gives no opinion on that, and no key.
 Null means that the log does not say. A run from another loop has nulls unless that
 loop writes the same fields. The same run gives the same `verdict.json` as long as the
 judge is the same: a new version of Probatio has a new `judge_revision`.
+
+## Where it keeps things
+
+Outside this repository, in `~/.bibliotheca/probatio`, so that a new clone or a cleaned
+checkout loses nothing:
+
+| Folder | What |
+|---|---|
+| `runs/` | One folder for every run, with its verdict |
+
+Set `PROBATIO_HOME` to use another folder. Nothing there is in git. To have it on another
+computer too, keep `~/.bibliotheca` in a private repository or in a folder that is synced:
+it holds what agents read and wrote, so it does not belong in a public place.
+
+A `runs/` folder inside this repository is from an older version. It is no longer
+written to, and git still ignores it.
 
 ## Another loop
 
@@ -217,7 +234,7 @@ Books do not depend on each other's files, so these are copies:
 
 | Here | Copied from | Commit |
 |---|---|---|
-| `homunculus.py` | `homunculus/homunculus.py` | `b12c027df390b6cc28d75386651ca5f20300727c` |
+| `homunculus.py` | `homunculus/homunculus.py` | `2cb649d55c1e825bb733b2e1cc837b6dae395694` |
 | `trials/qa-one-character-fix/agent.md` | `arcanum-artifex/agents/agentic/agentic-dev-team/ai-team-qa.agent.md` | `ffb340048051225a97e2bdadea0f5f96bc84cb91` |
 
 The commit is the last one that changed the file, in the source book's repository.

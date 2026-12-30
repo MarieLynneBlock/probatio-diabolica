@@ -8,7 +8,10 @@ file, in the order in which a trial happens.
 - A run with a real model costs money, and there is no spending limit. Ask the user
   before every `try`. The tests and `judge` need no key and no network.
 - Never print, log or commit an API key. The key comes from the environment.
-- Do not open or quote `runs/` unless asked, and never commit it.
+- Do not open or quote `~/.bibliotheca/probatio` or `runs/` unless asked, and never
+  commit a run.
+- Runs go to the home folder, outside this repository. Never make a folder inside the
+  repository the default again: a new clone would lose it.
 - `homunculus.py` and `trials/*/agent.md` are copies, unchanged except where the README
   says so. If one seems to need a change, stop and ask. After a new copy, update the commit in the README.
 - Homunculus runs the agent for `try`. Do not write a second loop, log or model client
