@@ -1,10 +1,11 @@
 """Homunculus: run one agent with two tools, and log every step.
 
-Read it from top to bottom: the agent file, the tools, the gate, the log, the loop,
-the model, the command line.
+Read it from top to bottom: the agent file, the tools, the gate, the review,
+the log, the loop, the model, the command line.
 """
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -271,15 +272,19 @@ def load_gate(path):
     return Gate(rules, "sha256:" + hashlib.sha256(data).hexdigest())
 
 
+def someone_there():
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+def plain(text):
+    """Text from the model, for a terminal: nothing in it may move the cursor or hide a word."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+
+
 def ask_person(tool, path, details):
     """Show the call and wait. Return "yes", "no", or "nobody" without a terminal."""
-    if sys.stdin is None or not sys.stdin.isatty():
+    if not someone_there():
         return "nobody"
-
-    def plain(text):
-        # The model wrote this. Nothing in it may move the cursor or hide a word.
-        return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
-
     for name, text in details.items():
         print(f"\n{name}:", file=sys.stderr)
         for line in text.split("\n"):
@@ -306,7 +311,7 @@ def pass_gate(gate, workspace, call, decided):
             raise ToolError(f"a person refused {call.name} on {path}")
 
 
-def run_tool(agent, workspace, call, gate=None):
+def run_tool(agent, workspace, call, gate=None, changes=None):
     """Run one tool call. Return (ok, content, what the gate decided).
 
     A failure never stops the run. The decision is empty when the call never got to a gate.
@@ -322,11 +327,90 @@ def run_tool(agent, workspace, call, gate=None):
             raise ToolError(f"{call.name} accepts only text values")
         if gate:
             pass_gate(gate, workspace, call, decided)
+        if changes and call.name == "edit_file":
+            changes.remember(call.input["path"])
         return True, TOOLS[call.name]["run"](workspace, **call.input), decided
     except ToolError as error:
         return False, str(error), decided
     except Exception as error:
         return False, f"{type(error).__name__}: {error}", decided
+
+
+# --- The review -------------------------------------------------------------
+
+
+class Changes:
+    """What each edited file held before the run, to show the changes and to put them back."""
+
+    def __init__(self, workspace):
+        self.root = Path(workspace).resolve()
+        self.before = {}  # one file can have several names, so the key is the file itself
+
+    def remember(self, path):
+        """Call this just before an edit. Only the first one of each file counts."""
+        file = find_file(self.root, path)
+        stat = file.stat()
+        self.before.setdefault((stat.st_dev, stat.st_ino), (file, file.read_bytes()))
+
+    def files(self):
+        """Return (name, file, before, now) for each file that is not as it was."""
+        found = []
+        for file, before in self.before.values():
+            now = read_if_possible(file)
+            if now != before:
+                found.append((file.relative_to(self.root).as_posix(), file, before, now))
+        return sorted(found, key=lambda change: change[0])
+
+
+def read_if_possible(file):
+    try:
+        return file.read_bytes()
+    except OSError:  # it is gone, or closed to us
+        return None
+
+
+def review_changes(changes):
+    """Show all changes as one diff and ask what to do. Return what goes into the log."""
+    review = {"answer": None, "changed": [], "still_changed": []}
+    try:
+        shown = changes.files()
+        review["changed"] = [name for name, *_ in shown]
+        if shown:
+            review["answer"] = ask_to_keep(shown)
+        if review["answer"] == "put_back":
+            for name, file, before, now in shown:
+                # Leave it alone if somebody else changed it while the question was there.
+                if now is not None and read_if_possible(file) == now:
+                    file.write_bytes(before)
+    except KeyboardInterrupt:
+        review["answer"] = "interrupted"
+    except OSError as error:
+        print(f"The review went wrong: {plain(str(error))}", file=sys.stderr)
+        review["answer"] = "error"
+    review["still_changed"] = [name for name, *_ in changes.files()]
+    if review["answer"] == "put_back":
+        for name in review["still_changed"]:
+            print(f"Not put back: {plain(name)}", file=sys.stderr)
+    return review
+
+
+def ask_to_keep(shown):
+    """Return "keep", "put_back", or "nobody" when there is no answer."""
+    for name, _, before, now in shown:
+        old, new = [(text or b"").decode("utf-8", "replace").split("\n") for text in (before, now)]
+        print(f"\n{plain(name)}:", file=sys.stderr)
+        for line in difflib.unified_diff(old, new, "before", "after", lineterm=""):
+            print(f"  | {plain(line)}", file=sys.stderr)
+    while someone_there():
+        print("\nKeep all of these changes? n puts every file back. [y/n] ",
+              end="", file=sys.stderr, flush=True)
+        typed = sys.stdin.readline()
+        if not typed:
+            break
+        if typed.strip().lower() in ("y", "n"):
+            return "keep" if typed.strip().lower() == "y" else "put_back"
+    print("\nNobody reviewed these changes. They stay.", file=sys.stderr)
+    return "nobody"
 
 
 # --- The log ----------------------------------------------------------------
@@ -388,7 +472,8 @@ class Result:
 
 
 def run_agent(
-    agent, task, workspace, ask, log, model=None, max_turns=None, budget=None, gate=None
+    agent, task, workspace, ask, log, model=None, max_turns=None, budget=None, gate=None,
+    review=False,
 ):
     """Ask the model, run its tools, return the results, until it is done.
 
@@ -401,6 +486,8 @@ def run_agent(
     that used it up, before the tools of that reply run.
 
     `gate` decides about each tool call. Without one, the agent file is the only limit.
+
+    With `review`, a person sees all changes at the end, and keeps them or puts them back.
     """
     model = model or agent.model
     max_turns = max_turns or agent.max_turns or DEFAULT_MAX_TURNS
@@ -408,12 +495,14 @@ def run_agent(
     messages = [{"role": "user", "text": task}]
     result = Result("turn_limit", "", 0, {}, None)
     problem = {}
+    changes = Changes(workspace) if review else None
 
     log.write(
         "start", format=LOG_FORMAT, runner=RUNNER, revision=revision(),
         agent=agent.name, model=model, tools=agent.tools,
         unsupported=agent.unsupported, ignored=agent.ignored, max_turns=max_turns, budget=budget,
-        gate={"rules": gate.rules, "revision": gate.revision} if gate else None, task=task,
+        gate={"rules": gate.rules, "revision": gate.revision} if gate else None,
+        review=review, task=task,
     )
     try:
         for turn in range(1, max_turns + 1):
@@ -437,7 +526,7 @@ def run_agent(
             results = []
             for call in reply.tool_calls:
                 log.write("tool_call", turn=turn, id=call.id, tool=call.name, input=call.input)
-                ok, content, decided = run_tool(agent, workspace, call, gate)
+                ok, content, decided = run_tool(agent, workspace, call, gate, changes)
                 # Directly after its call, with nothing in between: other tools read it that way.
                 log.write(
                     "tool_result", turn=turn, id=call.id, ok=ok, content=content,
@@ -452,6 +541,13 @@ def run_agent(
         result.reason = "error"
         problem = {"error": f"{type(error).__name__}: {error}"}
         result.text = problem["error"]
+    if changes:
+        reviewed = review_changes(changes)
+        log.write("review", **reviewed)
+        # An answer whose work was put back is not a finished job. Other reasons stay.
+        if result.reason == "final_answer" and reviewed["answer"] in ("put_back", "interrupted"):
+            result.reason = reviewed["answer"]
+    # Always the last line: other tools read it that way.
     log.write("end", reason=result.reason, turns=result.turns, tokens=result.tokens, **problem)
     return result
 
@@ -566,6 +662,7 @@ def main(arguments=None):
     parser.add_argument("--max-turns", type=int, help="use this limit instead of the agent's")
     parser.add_argument("--budget", type=int, help="stop when this many tokens are used, all kinds together")
     parser.add_argument("--rules", type=Path, help="file that says what to allow, refuse or ask")
+    parser.add_argument("--review", action="store_true", help="show all changes at the end, to keep or put back")
     parser.add_argument("--logs", type=Path, help="folder for the log (default: logs/ in the home folder)")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     options = parser.parse_args(arguments)
@@ -621,7 +718,7 @@ def main(arguments=None):
     log = Log(logs)
     result = run_agent(
         agent, options.task, workspace, ask_claude, log, options.model, options.max_turns,
-        options.budget, gate,
+        options.budget, gate, options.review,
     )
     outcome |= {
         "result": "done" if result.reason == "final_answer" else "not_done",
