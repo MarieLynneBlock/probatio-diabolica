@@ -1,18 +1,21 @@
 """Homunculus: run one agent with two tools, and log every step.
 
-Read it from top to bottom: the agent file, the tools, the log, the loop, the
-model, the command line.
+Read it from top to bottom: the agent file, the tools, the gate, the log, the loop,
+the model, the command line.
 """
 
 import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import secrets
 import sys
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import yaml
@@ -210,8 +213,105 @@ TOOLS = {
 }
 
 
-def run_tool(agent, workspace, call):
-    """Run one tool call and return (ok, content). A failure never stops the run."""
+# --- The gate ---------------------------------------------------------------
+
+DECISIONS = ["refuse", "ask", "allow"]  # in this order: the strictest rule wins
+
+
+class RulesError(Exception):
+    """The rules cannot be used."""
+
+
+@dataclass
+class Gate:
+    """Decides about each tool call. What no rule names is refused."""
+
+    rules: dict[str, dict[str, list[str]]]  # tool -> decision -> patterns
+    revision: str
+
+    def decide(self, tool, path):
+        """Return the decision and the rule behind it, for a path from the workspace down."""
+        for decision in DECISIONS:
+            for rule in self.rules.get(tool, {}).get(decision, []):
+                # In fnmatch, * also matches a /, so prices/* covers every level below it.
+                if fnmatchcase(same_name(path), same_name(rule)):
+                    return decision, rule
+        return "refuse", None
+
+
+def same_name(path):
+    # On a Mac, capitals and the two ways to write an accent all open the same file.
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", path).casefold())
+
+
+def load_gate(path):
+    try:
+        data = Path(path).read_bytes()
+        rules = yaml.load(data.decode("utf-8-sig"), Loader=NoDoubleSettings)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        raise RulesError(f"{path}: the rules cannot be read: {error}") from error
+    if not isinstance(rules, dict) or not rules:
+        raise RulesError(f"{path}: the rules must name at least one tool")
+    for tool, decisions in rules.items():
+        if tool not in TOOLS:
+            raise RulesError(f"{path}: {tool} is not one of: {', '.join(TOOLS)}")
+        if not isinstance(decisions, dict) or not set(decisions) <= set(DECISIONS):
+            raise RulesError(f"{path}: {tool} can only hold: {', '.join(DECISIONS)}")
+        for decision, patterns in decisions.items():
+            if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+                raise RulesError(f"{path}: {tool}, {decision}: must be a list of paths")
+            for pattern in patterns:
+                # Such a rule would never match, and nobody would notice.
+                if pattern.startswith("/") or pattern != posixpath.normpath(pattern) \
+                        or pattern.split("/")[0] in ("..", "."):
+                    raise RulesError(
+                        f"{path}: {tool}, {decision}: write {pattern!r} from the workspace down, "
+                        "without a / at the start or the end, and without . or .."
+                    )
+    return Gate(rules, "sha256:" + hashlib.sha256(data).hexdigest())
+
+
+def ask_person(tool, path, details):
+    """Show the call and wait. Return "yes", "no", or "nobody" without a terminal."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return "nobody"
+
+    def plain(text):
+        # The model wrote this. Nothing in it may move the cursor or hide a word.
+        return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+
+    for name, text in details.items():
+        print(f"\n{name}:", file=sys.stderr)
+        for line in text.split("\n"):
+            print(f"  | {plain(line)}", file=sys.stderr)
+    print(f"\nAllow {tool} on {plain(path)}? [y/N] ", end="", file=sys.stderr, flush=True)
+    return "yes" if sys.stdin.readline().strip().lower() == "y" else "no"
+
+
+def pass_gate(gate, workspace, call, decided):
+    """Raise a ToolError unless the call may run. Write the decision in `decided`."""
+    # Judge where the path ends up, not how the model wrote it.
+    root = Path(workspace).resolve()
+    path = find_file(root, call.input["path"]).relative_to(root).as_posix()
+    decision, rule = gate.decide(call.name, path)
+    decided |= {"decision": decision, "rule": rule, "answer": None}
+    if decision == "refuse":
+        raise ToolError(f"the rules refuse {call.name} on {path}")
+    if decision == "ask":
+        decided["answer"] = "no"  # until there is another answer
+        decided["answer"] = ask_person(call.name, path, call.input)
+        if decided["answer"] == "nobody":
+            raise ToolError(f"{call.name} on {path} needs a person to allow it, and nobody is there")
+        if decided["answer"] != "yes":
+            raise ToolError(f"a person refused {call.name} on {path}")
+
+
+def run_tool(agent, workspace, call, gate=None):
+    """Run one tool call. Return (ok, content, what the gate decided).
+
+    A failure never stops the run. The decision is empty when the call never got to a gate.
+    """
+    decided = {}
     try:
         if call.name not in agent.tools:
             raise ToolError(f"{call.name} is not a tool of this agent")
@@ -220,11 +320,13 @@ def run_tool(agent, workspace, call):
             raise ToolError(f"{call.name} needs exactly: {', '.join(names)}")
         if not all(isinstance(value, str) for value in call.input.values()):
             raise ToolError(f"{call.name} accepts only text values")
-        return True, TOOLS[call.name]["run"](workspace, **call.input)
+        if gate:
+            pass_gate(gate, workspace, call, decided)
+        return True, TOOLS[call.name]["run"](workspace, **call.input), decided
     except ToolError as error:
-        return False, str(error)
+        return False, str(error), decided
     except Exception as error:
-        return False, f"{type(error).__name__}: {error}"
+        return False, f"{type(error).__name__}: {error}", decided
 
 
 # --- The log ----------------------------------------------------------------
@@ -281,7 +383,9 @@ class Result:
     model: str | None
 
 
-def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None, budget=None):
+def run_agent(
+    agent, task, workspace, ask, log, model=None, max_turns=None, budget=None, gate=None
+):
     """Ask the model, run its tools, return the results, until it is done.
 
     `ask(system, messages, tools, model)` returns a Reply. A message is one of:
@@ -291,6 +395,8 @@ def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None, budg
 
     `budget` is a number of tokens, all kinds together. The run stops after the reply
     that used it up, before the tools of that reply run.
+
+    `gate` decides about each tool call. Without one, the agent file is the only limit.
     """
     model = model or agent.model
     max_turns = max_turns or agent.max_turns or DEFAULT_MAX_TURNS
@@ -303,7 +409,7 @@ def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None, budg
         "start", format=LOG_FORMAT, runner=RUNNER, revision=revision(),
         agent=agent.name, model=model, tools=agent.tools,
         unsupported=agent.unsupported, ignored=agent.ignored, max_turns=max_turns, budget=budget,
-        task=task,
+        gate={"rules": gate.rules, "revision": gate.revision} if gate else None, task=task,
     )
     try:
         for turn in range(1, max_turns + 1):
@@ -327,8 +433,12 @@ def run_agent(agent, task, workspace, ask, log, model=None, max_turns=None, budg
             results = []
             for call in reply.tool_calls:
                 log.write("tool_call", turn=turn, id=call.id, tool=call.name, input=call.input)
-                ok, content = run_tool(agent, workspace, call)
-                log.write("tool_result", turn=turn, id=call.id, ok=ok, content=content)
+                ok, content, decided = run_tool(agent, workspace, call, gate)
+                # Directly after its call, with nothing in between: other tools read it that way.
+                log.write(
+                    "tool_result", turn=turn, id=call.id, ok=ok, content=content,
+                    **({"gate": decided} if decided else {}),
+                )
                 results.append({"id": call.id, "ok": ok, "content": content})
             messages.append({"role": "assistant", "reply": reply})
             messages.append({"role": "tools", "results": results})
@@ -451,6 +561,7 @@ def main(arguments=None):
     parser.add_argument("--model", help="use this model instead of the one in the agent file")
     parser.add_argument("--max-turns", type=int, help="use this limit instead of the agent's")
     parser.add_argument("--budget", type=int, help="stop when this many tokens are used, all kinds together")
+    parser.add_argument("--rules", type=Path, help="file that says what to allow, refuse or ask")
     parser.add_argument("--logs", type=Path, help="folder for the log (default: logs/ in the home folder)")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     options = parser.parse_args(arguments)
@@ -476,19 +587,22 @@ def main(arguments=None):
 
     logs = (options.logs or home() / "logs").resolve()
     workspace = options.workspace.resolve()
-    agent = None
+    agent = gate = None
     if not workspace.is_dir():
         outcome["problem"] = f"{options.workspace} is not a folder"
     elif logs.is_relative_to(workspace):
         outcome["problem"] = "the workspace holds the logs, so the agent could change them"
+    elif options.rules and options.rules.resolve().is_relative_to(workspace):
+        outcome["problem"] = "the workspace holds the rules, so the agent could change them"
     elif options.max_turns is not None and options.max_turns < 1:
         outcome["problem"] = "--max-turns must be above 0"
     elif options.budget is not None and options.budget < 1:
         outcome["problem"] = "--budget must be above 0"
     else:
         try:
+            gate = load_gate(options.rules) if options.rules else None
             agent = load_agent(options.agent)
-        except (AgentFileError, OSError, UnicodeDecodeError) as error:
+        except (AgentFileError, RulesError, OSError, UnicodeDecodeError) as error:
             outcome["problem"] = str(error)
     if agent is None:
         return finish()
@@ -503,7 +617,7 @@ def main(arguments=None):
     log = Log(logs)
     result = run_agent(
         agent, options.task, workspace, ask_claude, log, options.model, options.max_turns,
-        options.budget,
+        options.budget, gate,
     )
     outcome |= {
         "result": "done" if result.reason == "final_answer" else "not_done",
