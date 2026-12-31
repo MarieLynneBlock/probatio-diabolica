@@ -347,8 +347,12 @@ class Log:
         self.step += 1
         time = datetime.now(UTC).isoformat(timespec="milliseconds")
         line = {"run": self.run, "step": self.step, "time": time, "type": type, **details}
+        text = json.dumps(line, ensure_ascii=False)
+        # JSON leaves these three as they are, but many readers take them for the end of a line.
+        for character in "\x85\u2028\u2029":
+            text = text.replace(character, f"\\u{ord(character):04x}")
         with self.path.open("a", encoding="utf-8", errors="backslashreplace") as file:
-            file.write(json.dumps(line, ensure_ascii=False) + "\n")
+            file.write(text + "\n")
 
 
 # --- The loop ---------------------------------------------------------------

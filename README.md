@@ -243,7 +243,7 @@ Books do not depend on each other's files, so these are copies:
 
 | Here | Copied from | Commit |
 |---|---|---|
-| `homunculus.py` | `homunculus/homunculus.py` | `aa2c8cefa277531bcb0a98c3744f027d3d9a19e4` |
+| `homunculus.py` | `homunculus/homunculus.py` | `6c3996e8f031273c5d9f51910bfcfb8d7b14ccfe` |
 | `trials/qa-one-character-fix/agent.md` | `arcanum-artifex/agents/agentic/agentic-dev-team/ai-team-qa.agent.md` | `ffb340048051225a97e2bdadea0f5f96bc84cb91` |
 
 The commit is the last one that changed the file, in the source book's repository.
